@@ -16,6 +16,7 @@ export const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
   GOOGLE_CALLBACK_URL: z.string().default('http://localhost:8080/api/auth/google/callback'),
   APP_URL: z.string().default('http://localhost:8080'),
+  CORS_ORIGINS: z.string().optional().default(''),
   THROTTLE_LIMIT: z.coerce.number().int().positive().default(120),
   OBSERVE_APP_KEY: z.string().optional().default(''),
   OBSERVE_APP_SECRET: z.string().optional().default(''),

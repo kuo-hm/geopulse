@@ -9,9 +9,23 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
+import { parseCorsOrigins } from '../../app.config.js';
 import type { EnvConfig } from '../../config/env.schema.js';
 
-@WebSocketGateway({ namespace: '/ws', cors: { origin: true, credentials: true } })
+@WebSocketGateway({
+  namespace: '/ws',
+  cors: {
+    origin: (origin, callback) => {
+      const allowed = parseCorsOrigins(process.env.CORS_ORIGINS);
+      if (allowed === true || !origin || (Array.isArray(allowed) && allowed.includes(origin.replace(/\/+$/, '')))) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`), false);
+      }
+    },
+    credentials: true,
+  },
+})
 export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly verifier: JwtVerifier;
