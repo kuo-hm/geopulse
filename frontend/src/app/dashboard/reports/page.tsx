@@ -72,12 +72,14 @@ export default function ReportsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `geopulse-report-${activeDevice.imei}.csv`;
+    a.download = `geopulse-report-${activeDevice?.imei ?? 'fleet'}.csv`;
     a.click();
     URL.revokeObjectURL(url);
 
     // Also attempt backend CSV endpoint if connected
-    void api.getSummaryCsvUrl(activeDevice.id, '2026-11-14', '2026-11-20');
+    if (activeDevice) {
+      void api.getSummaryCsvUrl(activeDevice.id, '2026-11-14', '2026-11-20');
+    }
   };
 
   return (
@@ -185,15 +187,20 @@ export default function ReportsPage() {
 
               <div className="relative">
                 <select
-                  value={activeDevice.id}
+                  value={activeDevice?.id ?? ''}
+                  disabled={devices.length === 0}
                   onChange={(e) => setActiveDeviceId(Number(e.target.value))}
-                  className="appearance-none rounded-lg border border-zinc-800 bg-[#14171d] py-2 pl-7 pr-8 text-xs font-medium text-zinc-200 outline-none hover:border-zinc-700"
+                  className="appearance-none rounded-lg border border-zinc-800 bg-[#14171d] py-2 pl-7 pr-8 text-xs font-medium text-zinc-200 outline-none hover:border-zinc-700 disabled:opacity-60"
                 >
-                  {devices.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
+                  {devices.length === 0 ? (
+                    <option value="">No vehicles</option>
+                  ) : (
+                    devices.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <span className="pointer-events-none absolute left-2.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-emerald-400" />
                 <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
