@@ -27,6 +27,30 @@ export class NotificationsService {
     this.gateway.emitToDevice(deviceId, 'device_status', payload);
   }
 
+  broadcastDeviceData(
+    ownerId: number,
+    deviceId: number,
+    imei: string,
+    frameType: string,
+    rawPayload: string,
+  ) {
+    const payload = { deviceId, imei, frameType, rawPayload, receivedAt: new Date().toISOString() };
+    this.gateway.emitToUser(ownerId, 'device_data', payload);
+    this.gateway.emitToDevice(deviceId, 'device_data', payload);
+  }
+
+  broadcastCommandResult(
+    ownerId: number,
+    deviceId: number,
+    commandId: number,
+    status: string,
+    errorMsg?: string | null,
+  ) {
+    const payload = { commandId, deviceId, status, errorMsg: errorMsg || undefined, timestamp: new Date().toISOString() };
+    this.gateway.emitToUser(ownerId, 'command_result', payload);
+    this.gateway.emitToDevice(deviceId, 'command_result', payload);
+  }
+
   async dispatchAlert(device: Device, alert: Alert) {
     this.gateway.emitToUser(device.ownerId, 'alert', alert);
     this.gateway.emitToDevice(device.id, 'alert', alert);

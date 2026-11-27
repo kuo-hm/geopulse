@@ -17,14 +17,16 @@ import {
   Plus,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
   Trash2,
   Unlock,
   X,
 } from 'lucide-react';
 import { PulseWaveLogo } from '@/components/brand-logo';
+import { CobanCommandModal } from '@/components/coban-command-modal';
 import { TacticalMapControls } from '@/components/tactical-map-controls';
 import { VehicleMarker } from '@/components/vehicle-marker';
-import { api } from '@/lib/api';
+import { api, type CobanCommandType } from '@/lib/api';
 import {
   buildMapStyle,
   CYAN_TRAIL_INNER_LAYER,
@@ -52,6 +54,7 @@ export default function DashboardCockpitPage() {
     setDeviceCommandState,
     socketConnected,
     alerts,
+    lastReceivedEvent,
     setAlerts,
     dismissAlert,
     markerStyle,
@@ -68,6 +71,7 @@ export default function DashboardCockpitPage() {
   const [mapStyle, setMapStyle] = useState<StyleSpecification>(FALLBACK_DARK_STYLE);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [confirmCutOilOpen, setConfirmCutOilOpen] = useState(false);
+  const [commandsModalOpen, setCommandsModalOpen] = useState(false);
   const [bindModalOpen, setBindModalOpen] = useState(false);
   const [newImei, setNewImei] = useState('');
   const [newName, setNewName] = useState('');
@@ -117,9 +121,11 @@ export default function DashboardCockpitPage() {
             online: d.status === 'online',
             speedKmh: Math.round(d.lastSpeedKmh ?? 0),
             accOn: Boolean(d.accOn),
-            batteryVolts: d.batteryPct
-              ? Number((11.5 + (d.batteryPct / 100) * 1.5).toFixed(1))
-              : 12.8,
+            batteryPct: d.batteryPct ?? undefined,
+            batteryVolts:
+              d.batteryPct != null
+                ? Number((11.5 + (d.batteryPct / 100) * 1.5).toFixed(1))
+                : 12.8,
             fuelPct: Math.round(d.fuelPct ?? 0),
             oilCut: Boolean(d.immobilized),
             armed: Boolean(d.armed),
@@ -170,12 +176,13 @@ export default function DashboardCockpitPage() {
   );
 
   const triggerCommand = async (
-    type: 'cut_oil' | 'resume_oil' | 'arm' | 'disarm' | 'locate',
+    type: CobanCommandType,
+    params?: Record<string, unknown>,
   ) => {
     if (!activeDevice) return;
-    setCommandToast(`Dispatching ${type.replace('_', ' ').toUpperCase()}...`);
+    setCommandToast(`Dispatching ${type.replace(/_/g, ' ').toUpperCase()}...`);
     try {
-      await api.sendCommand(activeDevice.id, type);
+      await api.sendCommand(activeDevice.id, type, params);
       if (type === 'cut_oil') {
         setDeviceCommandState(activeDevice.id, { oilCut: true });
       } else if (type === 'resume_oil') {
@@ -185,10 +192,10 @@ export default function DashboardCockpitPage() {
       } else if (type === 'disarm') {
         setDeviceCommandState(activeDevice.id, { armed: false });
       }
-      setCommandToast(`Command queued: ${type.replace('_', ' ').toUpperCase()}`);
+      setCommandToast(`Command queued: ${type.replace(/_/g, ' ').toUpperCase()}`);
     } catch (err) {
       setCommandToast(
-        err instanceof Error ? err.message : `Failed to queue ${type.replace('_', ' ')}`,
+        err instanceof Error ? err.message : `Failed to queue ${type.replace(/_/g, ' ')}`,
       );
     }
     setTimeout(() => setCommandToast(null), 3500);
@@ -216,7 +223,11 @@ export default function DashboardCockpitPage() {
         online: created.status === 'online',
         speedKmh: Math.round(created.lastSpeedKmh ?? 0),
         accOn: Boolean(created.accOn),
-        batteryVolts: 12.6,
+        batteryPct: created.batteryPct ?? undefined,
+        batteryVolts:
+          created.batteryPct != null
+            ? Number((11.5 + (created.batteryPct / 100) * 1.5).toFixed(1))
+            : 12.6,
         fuelPct: Math.round(created.fuelPct ?? 0),
         oilCut: Boolean(created.immobilized),
         armed: Boolean(created.armed),
@@ -587,7 +598,9 @@ export default function DashboardCockpitPage() {
               <div className="rounded-lg border border-zinc-800 bg-[#0d1015]/90 p-2.5">
                 <div className="text-[10px] font-medium tracking-wider text-zinc-500">BATTERY</div>
                 <div className="font-mono-tabular mt-1 text-base font-semibold text-white">
-                  {activeDevice.batteryVolts.toFixed(1)}V
+                  {activeDevice.batteryPct != null
+                    ? `${activeDevice.batteryPct}%`
+                    : `${activeDevice.batteryVolts.toFixed(1)}V`}
                 </div>
               </div>
               <div className="rounded-lg border border-zinc-800 bg-[#0d1015]/90 p-2.5">
@@ -649,11 +662,21 @@ export default function DashboardCockpitPage() {
         <div className="absolute bottom-4 right-3 z-20 w-[calc(100vw-24px)] max-w-[330px] rounded-2xl border border-zinc-800/85 bg-[#11151b]/90 p-3.5 shadow-[0_24px_70px_rgba(0,0,0,0.85)] backdrop-blur-xl sm:bottom-5 sm:right-5">
           <div className="mb-2.5 flex items-center justify-between">
             <span className="text-xs font-semibold text-zinc-200">Tactical Command Dock</span>
-            {activeDevice.oilCut && (
-              <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
-                IMMOBILIZED
-              </span>
-            )}
+            <div className="flex items-center gap-1.5">
+              {activeDevice.oilCut && (
+                <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                  IMMOBILIZED
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setCommandsModalOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-zinc-700/80 bg-[#171c23] px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-emerald-500/50 hover:text-emerald-300"
+              >
+                <Terminal className="h-3 w-3" />
+                All A–Z
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -710,7 +733,28 @@ export default function DashboardCockpitPage() {
               {commandToast}
             </div>
           )}
+
+          {lastReceivedEvent && lastReceivedEvent.deviceId === activeDevice.id && (
+            <div className="mt-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] text-cyan-200">
+              <div className="flex items-center justify-between text-[10px] text-cyan-400">
+                <span>LIVE DATA RECEIVED</span>
+                <span className="font-mono-tabular">
+                  {new Date(lastReceivedEvent.at).toLocaleTimeString()}
+                </span>
+              </div>
+              <div className="mt-0.5 truncate font-mono-tabular">{lastReceivedEvent.message}</div>
+            </div>
+          )}
         </div>
+      )}
+
+      {commandsModalOpen && activeDevice && (
+        <CobanCommandModal
+          deviceName={activeDevice.name}
+          imei={activeDevice.imei}
+          onClose={() => setCommandsModalOpen(false)}
+          onSend={(commandType, params) => triggerCommand(commandType, params)}
+        />
       )}
 
       {/* Guarded Cut-Oil Confirmation Modal */}

@@ -110,7 +110,33 @@ export function buildCobanCommand(
   commandType: string,
   params?: SendCommandInput['params'],
 ): string {
+  const interval =
+    params?.interval ?? (params?.seconds ? `${String(params.seconds).padStart(3, '0')}s` : '030s');
   switch (commandType) {
+    case 'reset_factory':
+      return `**,imei:${imei},A;`;
+    case 'locate':
+      return `**,imei:${imei},B;`;
+    case 'set_interval':
+      return `**,imei:${imei},C,${interval};`;
+    case 'set_multi_tracking': {
+      const count = String(params?.count ?? 5).padStart(3, '0');
+      return `**,imei:${imei},D,${interval},${count};`;
+    }
+    case 'clear_alarm':
+      return `**,imei:${imei},E;`;
+    case 'set_move': {
+      const radius = String(params?.radiusM ?? 200).padStart(4, '0');
+      return `**,imei:${imei},F,${radius};`;
+    }
+    case 'set_geofence':
+      return `**,imei:${imei},G,${params?.lat1 ?? ''},${params?.lon1 ?? ''},${params?.lat2 ?? ''},${params?.lon2 ?? ''};`;
+    case 'set_overspeed': {
+      const speed = String(params?.speedKmh ?? 120).padStart(3, '0');
+      return `**,imei:${imei},H,${speed};`;
+    }
+    case 'set_timezone':
+      return `**,imei:${imei},I,${params?.offset ?? '+0'};`;
     case 'cut_oil':
       return `**,imei:${imei},J;`;
     case 'resume_oil':
@@ -119,27 +145,34 @@ export function buildCobanCommand(
       return `**,imei:${imei},L;`;
     case 'disarm':
       return `**,imei:${imei},M;`;
-    case 'locate':
-      return `**,imei:${imei},B;`;
-    case 'clear_alarm':
-      return `**,imei:${imei},E;`;
-    case 'set_interval': {
-      const interval =
-        params?.interval ?? (params?.seconds ? `${String(params.seconds).padStart(3, '0')}s` : '030s');
-      return `**,imei:${imei},C,${interval};`;
+    case 'switch_sms_mode':
+      return `**,imei:${imei},N;`;
+    case 'set_angle_upload': {
+      const degrees = String(params?.degrees ?? 30).padStart(3, '0');
+      return `**,imei:${imei},P,${degrees};`;
     }
-    case 'set_overspeed': {
-      const speed = String(params?.speedKmh ?? 120).padStart(3, '0');
-      return `**,imei:${imei},H,${speed};`;
-    }
-    case 'set_move': {
-      const radius = String(params?.radiusM ?? 200).padStart(4, '0');
-      return `**,imei:${imei},F,${radius};`;
-    }
+    case 'query_status':
+      return `**,imei:${imei},Q;`;
+    case 'reboot':
+      return `**,imei:${imei},R;`;
     case 'set_sleep': {
       const mode = params?.mode ?? 'time';
       return `**,imei:${imei},S,${mode};`;
     }
+    case 'set_distance_tracking': {
+      const dist = String(params?.distanceM ?? 500).padStart(4, '0');
+      return `**,imei:${imei},T,${dist};`;
+    }
+    case 'voice_monitor':
+      return `**,imei:${imei},U;`;
+    case 'low_battery_alarm':
+      return `**,imei:${imei},V;`;
+    case 'set_shock_sensitivity':
+      return `**,imei:${imei},W,${params?.level ?? '2'};`;
+    case 'cancel_tracking':
+      return `**,imei:${imei},X;`;
+    case 'set_low_voltage_alarm':
+      return `**,imei:${imei},Z,${params?.voltage ?? '11.5'};`;
     default:
       return `**,imei:${imei},B;`;
   }

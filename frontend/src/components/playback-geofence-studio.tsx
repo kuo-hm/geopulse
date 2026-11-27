@@ -30,8 +30,6 @@ import { buildTacticalMapStyle, FALLBACK_DARK_STYLE } from '@/lib/map-style';
 import {
   DEFAULT_LAT,
   DEFAULT_LNG,
-  SHOWCASE_PLAYBACK_POINTS,
-  SHOWCASE_PLAYBACK_SESSIONS,
   useTelemetryStore,
   type PlaybackPoint,
   type PlaybackSession,
@@ -103,10 +101,8 @@ export function PlaybackGeofenceStudio() {
   const activeDevice = devices.find((d) => d.id === activeDeviceId) ?? devices[0];
 
   const [mapStyle, setMapStyle] = useState<StyleSpecification>(FALLBACK_DARK_STYLE);
-  const [sessions, setSessions] = useState<PlaybackSession[]>(SHOWCASE_PLAYBACK_SESSIONS);
-  const [selectedSessionId, setSelectedSessionId] = useState<string>(
-    SHOWCASE_PLAYBACK_SESSIONS[0].id,
-  );
+  const [sessions, setSessions] = useState<PlaybackSession[]>([]);
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('');
   const [livePointsById, setLivePointsById] = useState<Record<string, PlaybackPoint[]>>({});
   const [isLiveSource, setIsLiveSource] = useState(false);
   const [loadingList, setLoadingList] = useState(false);
@@ -133,8 +129,8 @@ export function PlaybackGeofenceStudio() {
     const token =
       typeof window !== 'undefined' ? localStorage.getItem('geopulse_access_token') : null;
     if (!token) {
-      setSessions(SHOWCASE_PLAYBACK_SESSIONS);
-      setSelectedSessionId(SHOWCASE_PLAYBACK_SESSIONS[0].id);
+      setSessions([]);
+      setSelectedSessionId('');
       setIsLiveSource(false);
       setProgressIdx(0);
       return;
@@ -149,23 +145,16 @@ export function PlaybackGeofenceStudio() {
       .getTrips(activeDevice.id, from, to)
       .then((res) => {
         if (cancelled) return;
-        if (res.trips.length > 0) {
-          const mapped = res.trips.map(mapTripToSession);
-          setSessions(mapped);
-          setSelectedSessionId(mapped[0].id);
-          setIsLiveSource(true);
-          setProgressIdx(0);
-        } else {
-          setSessions(SHOWCASE_PLAYBACK_SESSIONS);
-          setSelectedSessionId(SHOWCASE_PLAYBACK_SESSIONS[0].id);
-          setIsLiveSource(false);
-          setProgressIdx(0);
-        }
+        const mapped = res.trips.map(mapTripToSession);
+        setSessions(mapped);
+        setSelectedSessionId(mapped[0]?.id ?? '');
+        setIsLiveSource(mapped.length > 0);
+        setProgressIdx(0);
       })
       .catch(() => {
         if (cancelled) return;
-        setSessions(SHOWCASE_PLAYBACK_SESSIONS);
-        setSelectedSessionId(SHOWCASE_PLAYBACK_SESSIONS[0].id);
+        setSessions([]);
+        setSelectedSessionId('');
         setIsLiveSource(false);
         setProgressIdx(0);
       })
@@ -179,7 +168,7 @@ export function PlaybackGeofenceStudio() {
   }, [activeDevice]);
 
   const selectedSession = useMemo(
-    () => sessions.find((s) => s.id === selectedSessionId) ?? sessions[0] ?? SHOWCASE_PLAYBACK_SESSIONS[0],
+    () => sessions.find((s) => s.id === selectedSessionId) ?? sessions[0] ?? null,
     [sessions, selectedSessionId],
   );
 
@@ -212,8 +201,8 @@ export function PlaybackGeofenceStudio() {
   }, [isLiveSource, activeDevice, selectedSession, livePointsById]);
 
   const activePoints = useMemo(() => {
-    const pts = livePointsById[selectedSession.id] ?? selectedSession.points;
-    return pts.length > 0 ? pts : SHOWCASE_PLAYBACK_POINTS;
+    if (!selectedSession) return [];
+    return livePointsById[selectedSession.id] ?? selectedSession.points;
   }, [livePointsById, selectedSession]);
 
   const maxIdx = Math.max(activePoints.length - 1, 1);
@@ -275,6 +264,7 @@ export function PlaybackGeofenceStudio() {
   }, [activePoints]);
 
   const currentDisplayTime = useMemo(() => {
+    if (!selectedSession) return '--:--';
     const startMs = Date.parse(selectedSession.startAt);
     const endMs = Date.parse(selectedSession.endAt);
     if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs) {
@@ -289,7 +279,7 @@ export function PlaybackGeofenceStudio() {
     return currentCursor.time;
   }, [selectedSession, progressIdx, maxIdx, currentCursor.time]);
 
-  const endDisplayTime = formatShortTime(selectedSession.endAt);
+  const endDisplayTime = selectedSession ? formatShortTime(selectedSession.endAt) : '--:--';
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#090b0f]">
@@ -370,8 +360,8 @@ export function PlaybackGeofenceStudio() {
             <span className="text-cyan-300">{currentCursor.speedKmh} km/h</span>
           </div>
           <div className="text-zinc-400">
-            {selectedSession.distanceKm.toFixed(1)} km &bull;{' '}
-            {selectedSession.fuelConsumedL.toFixed(1)} L fuel
+            {(selectedSession?.distanceKm ?? 0).toFixed(1)} km &bull;{' '}
+            {(selectedSession?.fuelConsumedL ?? 0).toFixed(1)} L fuel
           </div>
         </div>
         <div className="hidden items-center gap-1 pl-2 sm:flex">
@@ -448,7 +438,7 @@ export function PlaybackGeofenceStudio() {
 
           <div className="flex-1 space-y-2 overflow-y-auto p-3">
             {sessions.map((session) => {
-              const selected = session.id === selectedSession.id;
+              const selected = session.id === selectedSession?.id;
               return (
                 <button
                   key={session.id}

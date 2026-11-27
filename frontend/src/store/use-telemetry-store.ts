@@ -17,6 +17,7 @@ export interface VehicleTelemetry {
   online: boolean;
   speedKmh: number;
   accOn: boolean;
+  batteryPct?: number;
   batteryVolts: number;
   fuelPct: number;
   oilCut: boolean;
@@ -25,6 +26,8 @@ export interface VehicleTelemetry {
   lng: number;
   heading: number;
   trail: [number, number][];
+  lastDataAt?: string;
+  lastDataLabel?: string;
 }
 
 export interface GeofenceZone {
@@ -247,6 +250,7 @@ interface TelemetryState {
   devices: VehicleTelemetry[];
   activeDeviceId: number;
   alerts: LiveAlertItem[];
+  lastReceivedEvent: { deviceId: number; message: string; at: string } | null;
   geofences: GeofenceZone[];
   markerStyle: MarkerStyleMode;
   mapLayer: MapLayerMode;
@@ -264,6 +268,7 @@ interface TelemetryState {
     speedKmh: number;
     course?: number;
     accOn?: boolean;
+    batteryPct?: number;
     batteryMv?: number;
     fuelLevelPct?: number;
   }) => void;
@@ -272,6 +277,7 @@ interface TelemetryState {
     deviceId: number,
     patch: Partial<Pick<VehicleTelemetry, 'oilCut' | 'armed'>>,
   ) => void;
+  recordDeviceDataEvent: (deviceId: number, label: string, message: string, at?: string) => void;
   setAlerts: (alerts: LiveAlertItem[]) => void;
   pushAlert: (alert: LiveAlertItem) => void;
   dismissAlert: (id: string) => void;
@@ -293,7 +299,8 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   devices: [],
   activeDeviceId: 0,
   alerts: [],
-  geofences: SHOWCASE_GEOFENCES,
+  lastReceivedEvent: null,
+  geofences: [],
   markerStyle:
     (typeof window !== 'undefined'
       ? (localStorage.getItem('geopulse_marker_style') as MarkerStyleMode | null)
@@ -363,18 +370,38 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
               speedKmh: Math.round(payload.speedKmh),
               heading: payload.course ?? d.heading,
               accOn: payload.accOn ?? d.accOn,
+              batteryPct: payload.batteryPct ?? d.batteryPct,
               batteryVolts: payload.batteryMv
                 ? Number((payload.batteryMv / 1000).toFixed(1))
-                : d.batteryVolts,
+                : payload.batteryPct != null
+                  ? Number((11.5 + (payload.batteryPct / 100) * 1.5).toFixed(1))
+                  : d.batteryVolts,
               fuelPct:
                 payload.fuelLevelPct !== undefined
                   ? Math.round(payload.fuelLevelPct)
                   : d.fuelPct,
               trail: [...d.trail.slice(-40), [payload.lng, payload.lat]],
+              lastDataAt: new Date().toISOString(),
+              lastDataLabel: `GPS ${Math.round(payload.speedKmh)} km/h`,
             }
           : d,
       ),
+      lastReceivedEvent: {
+        deviceId: payload.deviceId,
+        message: `GPS received (${payload.lat.toFixed(5)}, ${payload.lng.toFixed(5)})`,
+        at: new Date().toISOString(),
+      },
     })),
+
+  recordDeviceDataEvent: (deviceId, label, message, at) => {
+    const ts = at ?? new Date().toISOString();
+    set((state) => ({
+      devices: state.devices.map((d) =>
+        d.id === deviceId ? { ...d, online: true, lastDataAt: ts, lastDataLabel: label } : d,
+      ),
+      lastReceivedEvent: { deviceId, message, at: ts },
+    }));
+  },
 
   setDeviceOnline: (deviceId, online) =>
     set((state) => ({

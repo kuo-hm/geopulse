@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
@@ -30,11 +30,13 @@ import {
   YAxis,
 } from 'recharts';
 import { PulseWaveLogo } from '@/components/brand-logo';
-import { api } from '@/lib/api';
+import { api, type ApiSummaryReport, type ApiTripSegment } from '@/lib/api';
 import {
-  SHOWCASE_TRIP_LOGS,
-  SHOWCASE_WEEKLY_ANALYTICS,
+  DEFAULT_LAT,
+  DEFAULT_LNG,
+  type TripLogRow,
   useTelemetryStore,
+  type VehicleTelemetry,
 } from '@/store/use-telemetry-store';
 
 const SIDEBAR_ITEMS = [
@@ -48,15 +50,136 @@ const SIDEBAR_ITEMS = [
   { label: 'Settings', href: '/dashboard/geofences', icon: Settings, active: false },
 ];
 
+function formatDurationMin(mins: number): string {
+  const total = Math.max(0, Math.round(mins));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+function formatShortTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
 export default function ReportsPage() {
-  const { devices, activeDeviceId, setActiveDeviceId } = useTelemetryStore();
+  const { devices, activeDeviceId, setActiveDeviceId, setDevices } = useTelemetryStore();
   const activeDevice = devices.find((d) => d.id === activeDeviceId) ?? devices[0];
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [summary, setSummary] = useState<ApiSummaryReport | null>(null);
+  const [trips, setTrips] = useState<ApiTripSegment[]>([]);
+
+  useEffect(() => {
+    if (devices.length > 0) return;
+    api
+      .listDevices()
+      .then((list) => {
+        if (!Array.isArray(list) || list.length === 0) return;
+        const mapped: VehicleTelemetry[] = list.map((d) => ({
+          id: d.id,
+          name: d.name,
+          model: d.vehicleType || 'Baanool GPS-311',
+          vehicleType: d.vehicleType ?? 'car',
+          plateNumber: d.plateNumber ?? null,
+          overspeedKmh: d.overspeedKmh ?? null,
+          imei: d.imei,
+          online: d.status === 'online',
+          speedKmh: Math.round(d.lastSpeedKmh ?? 0),
+          accOn: Boolean(d.accOn),
+          batteryPct: d.batteryPct ?? undefined,
+          batteryVolts:
+            d.batteryPct != null ? Number((11.5 + (d.batteryPct / 100) * 1.5).toFixed(1)) : 12.8,
+          fuelPct: Math.round(d.fuelPct ?? 0),
+          oilCut: Boolean(d.immobilized),
+          armed: Boolean(d.armed),
+          lat: d.lastLat ?? DEFAULT_LAT,
+          lng: d.lastLon ?? DEFAULT_LNG,
+          heading: d.lastCourse ?? 0,
+          trail: [[d.lastLon ?? DEFAULT_LNG, d.lastLat ?? DEFAULT_LAT]],
+        }));
+        setDevices(mapped);
+      })
+      .catch(() => {});
+  }, [devices.length, setDevices]);
+
+  useEffect(() => {
+    if (!activeDevice) {
+      setSummary(null);
+      setTrips([]);
+      return;
+    }
+    let cancelled = false;
+    const to = new Date().toISOString();
+    const from = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+    Promise.all([
+      api.getSummary(activeDevice.id, from, to),
+      api.getTrips(activeDevice.id, from, to),
+    ])
+      .then(([sumRes, tripRes]) => {
+        if (cancelled) return;
+        setSummary(sumRes);
+        setTrips(tripRes.trips ?? []);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSummary(null);
+        setTrips([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDevice]);
+
+  const weeklyAnalytics = useMemo(() => {
+    const days: Array<{
+      key: string;
+      day: string;
+      distance: number;
+      fuel: number;
+      speed: number;
+      idle: number;
+    }> = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 24 * 3600 * 1000);
+      const key = d.toISOString().slice(0, 10);
+      const day = d.toLocaleDateString(undefined, { weekday: 'short' });
+      days.push({ key, day, distance: 0, fuel: 0, speed: 0, idle: 0 });
+    }
+    for (const t of trips) {
+      const key = new Date(t.startTime).toISOString().slice(0, 10);
+      const bucket = days.find((b) => b.key === key);
+      if (bucket) {
+        bucket.distance = Number((bucket.distance + t.distanceKm).toFixed(1));
+        bucket.fuel = Number((bucket.fuel + t.estimatedFuelL).toFixed(1));
+        bucket.speed = Math.max(bucket.speed, Math.round(t.maxSpeedKmh));
+        bucket.idle = Math.round(bucket.idle + t.durationMin);
+      }
+    }
+    return days;
+  }, [trips]);
+
+  const tripRows: TripLogRow[] = useMemo(
+    () =>
+      trips.map((t, idx) => ({
+        id: `${t.startTime}-${idx}`,
+        startTime: formatShortTime(t.startTime),
+        endTime: formatShortTime(t.endTime),
+        route: `${t.startLat.toFixed(4)}, ${t.startLon.toFixed(4)} → ${t.endLat.toFixed(4)}, ${t.endLon.toFixed(4)}`,
+        distanceKm: Number(t.distanceKm.toFixed(1)),
+        avgSpeed: Math.round(t.avgSpeedKmh),
+        maxSpeed: Math.round(t.maxSpeedKmh),
+        fuelUsedL: Number(t.estimatedFuelL.toFixed(1)),
+        duration: formatDurationMin(t.durationMin),
+        status: t.distanceKm > 0.05 ? 'Completed' : 'Idle Stop',
+      })),
+    [trips],
+  );
 
   const handleExportCsv = () => {
     const csvRows = [
       ['Start Time', 'End Time', 'Route', 'Distance (km)', 'Avg/Max Speed', 'Fuel (L)', 'Duration', 'Status'],
-      ...SHOWCASE_TRIP_LOGS.map((r) => [
+      ...tripRows.map((r) => [
         r.startTime,
         r.endTime,
         r.route,
@@ -75,11 +198,6 @@ export default function ReportsPage() {
     a.download = `geopulse-report-${activeDevice?.imei ?? 'fleet'}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-
-    // Also attempt backend CSV endpoint if connected
-    if (activeDevice) {
-      void api.getSummaryCsvUrl(activeDevice.id, '2026-11-14', '2026-11-20');
-    }
   };
 
   return (
@@ -222,35 +340,41 @@ export default function ReportsPage() {
             <div className="rounded-xl border border-zinc-800/80 bg-[#121419] p-5">
               <div className="text-xs font-medium text-zinc-400">Total Distance</div>
               <div className="font-mono-tabular mt-2 text-2xl font-bold text-white">
-                1,420.5 km
+                {(summary?.totalDistanceKm ?? 0).toFixed(1)} km
               </div>
-              <div className="mt-1.5 text-xs font-medium text-emerald-400">+8.4%</div>
+              <div className="mt-1.5 text-xs font-medium text-emerald-400">
+                {summary?.tripCount ?? 0} trips (7d)
+              </div>
             </div>
 
             <div className="rounded-xl border border-zinc-800/80 bg-[#121419] p-5">
               <div className="text-xs font-medium text-zinc-400">Est. Fuel Used</div>
               <div className="font-mono-tabular mt-2 text-2xl font-bold text-white">
-                110.8 L
+                {(summary?.estimatedFuelL ?? 0).toFixed(1)} L
               </div>
               <div className="mt-1.5 text-xs text-zinc-500">
-                Est. cost: $182.82 &bull; 7.8 L/100km
+                Est. cost: ${(summary?.estimatedFuelCost ?? 0).toFixed(2)}
               </div>
             </div>
 
             <div className="rounded-xl border border-zinc-800/80 bg-[#121419] p-5">
               <div className="text-xs font-medium text-zinc-400">Max Speed</div>
               <div className="font-mono-tabular mt-2 text-2xl font-bold text-white">
-                118 km/h
+                {Math.round(summary?.maxSpeedKmh ?? 0)} km/h
               </div>
-              <div className="mt-1.5 text-xs text-zinc-500">Highway peak</div>
+              <div className="mt-1.5 text-xs text-zinc-500">
+                Overspeed alerts: {summary?.overspeedCount ?? 0}
+              </div>
             </div>
 
             <div className="rounded-xl border border-zinc-800/80 bg-[#121419] p-5">
               <div className="text-xs font-medium text-zinc-400">Engine Hours</div>
               <div className="font-mono-tabular mt-2 text-2xl font-bold text-white">
-                28h 42m
+                {formatDurationMin(summary?.totalDriveMin ?? 0)}
               </div>
-              <div className="mt-1.5 text-xs text-zinc-500">Idle: 3h 15m</div>
+              <div className="mt-1.5 text-xs text-zinc-500">
+                Stops: {formatDurationMin(summary?.totalStopMin ?? 0)}
+              </div>
             </div>
           </div>
 
@@ -266,7 +390,7 @@ export default function ReportsPage() {
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart
-                    data={SHOWCASE_WEEKLY_ANALYTICS}
+                    data={weeklyAnalytics}
                     margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
                   >
                     <defs>
@@ -333,7 +457,7 @@ export default function ReportsPage() {
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
-                    data={SHOWCASE_WEEKLY_ANALYTICS}
+                    data={weeklyAnalytics}
                     margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
@@ -401,7 +525,14 @@ export default function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/70">
-                  {SHOWCASE_TRIP_LOGS.map((row) => (
+                  {tripRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-zinc-500">
+                        No recorded trips for this vehicle in the last 7 days.
+                      </td>
+                    </tr>
+                  ) : (
+                    tripRows.map((row) => (
                     <tr key={row.id} className="hover:bg-zinc-900/50">
                       <td className="font-mono-tabular py-3 text-zinc-300">{row.startTime}</td>
                       <td className="font-mono-tabular py-3 text-zinc-300">{row.endTime}</td>
@@ -428,7 +559,8 @@ export default function ReportsPage() {
                         </span>
                       </td>
                     </tr>
-                  ))}
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

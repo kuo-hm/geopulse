@@ -1,0 +1,509 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { AlertTriangle, Send, Terminal, X } from 'lucide-react';
+import type { CobanCommandType } from '@/lib/api';
+
+interface CommandParamDef {
+  key: string;
+  label: string;
+  placeholder: string;
+  defaultValue: string;
+  type: 'text' | 'number' | 'select';
+  options?: { value: string; label: string }[];
+}
+
+interface CommandDef {
+  type: CobanCommandType;
+  code: string;
+  label: string;
+  description: string;
+  category: 'Tracking' | 'Security' | 'Alerts' | 'Device';
+  danger?: boolean;
+  params: CommandParamDef[];
+}
+
+const COBAN_COMMANDS: CommandDef[] = [
+  {
+    type: 'locate',
+    code: 'B',
+    label: 'Locate Now',
+    description: 'Request a single immediate GPS location report',
+    category: 'Tracking',
+    params: [],
+  },
+  {
+    type: 'set_interval',
+    code: 'C',
+    label: 'Set Interval',
+    description: 'Start continuous tracking at fixed time intervals (e.g. 030s, 005m)',
+    category: 'Tracking',
+    params: [
+      { key: 'interval', label: 'Interval', placeholder: '030s', defaultValue: '030s', type: 'text' },
+    ],
+  },
+  {
+    type: 'set_multi_tracking',
+    code: 'D',
+    label: 'Multi Tracking',
+    description: 'Send a fixed count of location updates at a given interval',
+    category: 'Tracking',
+    params: [
+      { key: 'interval', label: 'Interval', placeholder: '030s', defaultValue: '030s', type: 'text' },
+      { key: 'count', label: 'Count (1-999)', placeholder: '5', defaultValue: '5', type: 'number' },
+    ],
+  },
+  {
+    type: 'set_distance_tracking',
+    code: 'T',
+    label: 'Distance Tracking',
+    description: 'Upload location automatically every X meters traveled',
+    category: 'Tracking',
+    params: [
+      { key: 'distanceM', label: 'Distance (m)', placeholder: '500', defaultValue: '500', type: 'number' },
+    ],
+  },
+  {
+    type: 'set_angle_upload',
+    code: 'P',
+    label: 'Angle Upload',
+    description: 'Upload location when heading changes by degrees (1-180)',
+    category: 'Tracking',
+    params: [
+      { key: 'degrees', label: 'Degrees (1-180)', placeholder: '30', defaultValue: '30', type: 'number' },
+    ],
+  },
+  {
+    type: 'cancel_tracking',
+    code: 'X',
+    label: 'Cancel Tracking',
+    description: 'Stop active continuous or multi-time tracking',
+    category: 'Tracking',
+    params: [],
+  },
+  {
+    type: 'cut_oil',
+    code: 'J',
+    label: 'Cut Oil & Engine',
+    description: 'Trigger immobilizer relay to cut fuel/power',
+    category: 'Security',
+    danger: true,
+    params: [],
+  },
+  {
+    type: 'resume_oil',
+    code: 'K',
+    label: 'Resume Oil',
+    description: 'Release immobilizer relay to restore fuel/power',
+    category: 'Security',
+    params: [],
+  },
+  {
+    type: 'arm',
+    code: 'L',
+    label: 'Arm Security',
+    description: 'Arm vehicle security/door/ACC alarms',
+    category: 'Security',
+    params: [],
+  },
+  {
+    type: 'disarm',
+    code: 'M',
+    label: 'Disarm Security',
+    description: 'Disarm vehicle security alarms',
+    category: 'Security',
+    params: [],
+  },
+  {
+    type: 'voice_monitor',
+    code: 'U',
+    label: 'Voice Monitor',
+    description: 'Switch device to voice monitor/listen-in mode',
+    category: 'Security',
+    params: [],
+  },
+  {
+    type: 'clear_alarm',
+    code: 'E',
+    label: 'Clear Alarm',
+    description: 'Cancel/acknowledge active SOS or sensor alarms',
+    category: 'Alerts',
+    params: [],
+  },
+  {
+    type: 'set_move',
+    code: 'F',
+    label: 'Movement Alert',
+    description: 'Alert if parked vehicle moves beyond radius (meters)',
+    category: 'Alerts',
+    params: [
+      { key: 'radiusM', label: 'Radius (m)', placeholder: '200', defaultValue: '200', type: 'number' },
+    ],
+  },
+  {
+    type: 'set_geofence',
+    code: 'G',
+    label: 'Hardware Geofence',
+    description: 'Set rectangular geofence (NMEA DDMM.MMMM[N/S], DDDMM.MMMM[E/W])',
+    category: 'Alerts',
+    params: [
+      { key: 'lat1', label: 'Lat 1', placeholder: '3401.2345N', defaultValue: '3401.2345N', type: 'text' },
+      { key: 'lon1', label: 'Lon 1', placeholder: '00650.1234W', defaultValue: '00650.1234W', type: 'text' },
+      { key: 'lat2', label: 'Lat 2', placeholder: '3402.2345N', defaultValue: '3402.2345N', type: 'text' },
+      { key: 'lon2', label: 'Lon 2', placeholder: '00649.1234W', defaultValue: '00649.1234W', type: 'text' },
+    ],
+  },
+  {
+    type: 'set_overspeed',
+    code: 'H',
+    label: 'Overspeed Threshold',
+    description: 'Set maximum speed threshold alert (km/h)',
+    category: 'Alerts',
+    params: [
+      { key: 'speedKmh', label: 'Speed (km/h)', placeholder: '120', defaultValue: '120', type: 'number' },
+    ],
+  },
+  {
+    type: 'set_shock_sensitivity',
+    code: 'W',
+    label: 'Shock Sensitivity',
+    description: 'Configure vibration/shock sensor sensitivity (1-3)',
+    category: 'Alerts',
+    params: [
+      {
+        key: 'level',
+        label: 'Level',
+        placeholder: '2',
+        defaultValue: '2',
+        type: 'select',
+        options: [
+          { value: '1', label: '1 - High' },
+          { value: '2', label: '2 - Medium' },
+          { value: '3', label: '3 - Low' },
+        ],
+      },
+    ],
+  },
+  {
+    type: 'low_battery_alarm',
+    code: 'V',
+    label: 'Low Battery Alarm',
+    description: 'Toggle or check internal backup battery alert',
+    category: 'Alerts',
+    params: [],
+  },
+  {
+    type: 'set_low_voltage_alarm',
+    code: 'Z',
+    label: 'Low Voltage Alarm',
+    description: 'Configure external vehicle battery low-voltage alert',
+    category: 'Alerts',
+    params: [
+      { key: 'voltage', label: 'Voltage (V)', placeholder: '11.5', defaultValue: '11.5', type: 'text' },
+    ],
+  },
+  {
+    type: 'query_status',
+    code: 'Q',
+    label: 'Query Status',
+    description: 'Request device configuration, firmware, and status parameters',
+    category: 'Device',
+    params: [],
+  },
+  {
+    type: 'set_sleep',
+    code: 'S',
+    label: 'Sleep Mode',
+    description: 'Configure power-saving sleep behavior',
+    category: 'Device',
+    params: [
+      {
+        key: 'mode',
+        label: 'Mode',
+        placeholder: 'time',
+        defaultValue: 'time',
+        type: 'select',
+        options: [
+          { value: 'off', label: 'off (Always on)' },
+          { value: 'time', label: 'time (Timed sleep)' },
+          { value: 'shock', label: 'shock (Shock wake)' },
+          { value: 'acc', label: 'acc (ACC wake)' },
+          { value: '0', label: '0 (Firmware off)' },
+          { value: '1', label: '1 (Firmware time)' },
+          { value: '2', label: '2 (Firmware shock)' },
+          { value: '3', label: '3 (Firmware deep shock)' },
+        ],
+      },
+    ],
+  },
+  {
+    type: 'set_timezone',
+    code: 'I',
+    label: 'Set Timezone',
+    description: 'Configure device UTC timezone offset (e.g. +0, +1, -5)',
+    category: 'Device',
+    params: [
+      { key: 'offset', label: 'UTC Offset', placeholder: '+0', defaultValue: '+0', type: 'text' },
+    ],
+  },
+  {
+    type: 'reboot',
+    code: 'R',
+    label: 'Reboot Tracker',
+    description: 'Remotely restart the GPS tracker',
+    category: 'Device',
+    danger: true,
+    params: [],
+  },
+  {
+    type: 'switch_sms_mode',
+    code: 'N',
+    label: 'Switch to SMS Mode',
+    description: 'Switch device from GPRS data mode back to SMS mode (disconnects server)',
+    category: 'Device',
+    danger: true,
+    params: [],
+  },
+  {
+    type: 'reset_factory',
+    code: 'A',
+    label: 'Factory Reset',
+    description: 'Reset device parameters to factory defaults (may disconnect server)',
+    category: 'Device',
+    danger: true,
+    params: [],
+  },
+];
+
+function buildPreview(imei: string, cmd: CommandDef, values: Record<string, string>): string {
+  const v = (k: string, fb: string) => values[k]?.trim() || fb;
+  switch (cmd.type) {
+    case 'reset_factory':
+      return `**,imei:${imei},A;`;
+    case 'locate':
+      return `**,imei:${imei},B;`;
+    case 'set_interval':
+      return `**,imei:${imei},C,${v('interval', '030s')};`;
+    case 'set_multi_tracking':
+      return `**,imei:${imei},D,${v('interval', '030s')},${v('count', '5').padStart(3, '0')};`;
+    case 'clear_alarm':
+      return `**,imei:${imei},E;`;
+    case 'set_move':
+      return `**,imei:${imei},F,${v('radiusM', '200').padStart(4, '0')};`;
+    case 'set_geofence':
+      return `**,imei:${imei},G,${v('lat1', '')},${v('lon1', '')},${v('lat2', '')},${v('lon2', '')};`;
+    case 'set_overspeed':
+      return `**,imei:${imei},H,${v('speedKmh', '120').padStart(3, '0')};`;
+    case 'set_timezone':
+      return `**,imei:${imei},I,${v('offset', '+0')};`;
+    case 'cut_oil':
+      return `**,imei:${imei},J;`;
+    case 'resume_oil':
+      return `**,imei:${imei},K;`;
+    case 'arm':
+      return `**,imei:${imei},L;`;
+    case 'disarm':
+      return `**,imei:${imei},M;`;
+    case 'switch_sms_mode':
+      return `**,imei:${imei},N;`;
+    case 'set_angle_upload':
+      return `**,imei:${imei},P,${v('degrees', '30').padStart(3, '0')};`;
+    case 'query_status':
+      return `**,imei:${imei},Q;`;
+    case 'reboot':
+      return `**,imei:${imei},R;`;
+    case 'set_sleep':
+      return `**,imei:${imei},S,${v('mode', 'time')};`;
+    case 'set_distance_tracking':
+      return `**,imei:${imei},T,${v('distanceM', '500').padStart(4, '0')};`;
+    case 'voice_monitor':
+      return `**,imei:${imei},U;`;
+    case 'low_battery_alarm':
+      return `**,imei:${imei},V;`;
+    case 'set_shock_sensitivity':
+      return `**,imei:${imei},W,${v('level', '2')};`;
+    case 'cancel_tracking':
+      return `**,imei:${imei},X;`;
+    case 'set_low_voltage_alarm':
+      return `**,imei:${imei},Z,${v('voltage', '11.5')};`;
+  }
+}
+
+interface CobanCommandModalProps {
+  deviceName: string;
+  imei: string;
+  onClose: () => void;
+  onSend: (commandType: CobanCommandType, params?: Record<string, unknown>) => Promise<void>;
+}
+
+export function CobanCommandModal({ deviceName, imei, onClose, onSend }: CobanCommandModalProps) {
+  const [selectedType, setSelectedType] = useState<CobanCommandType>('query_status');
+  const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+
+  const selected = useMemo(
+    () => COBAN_COMMANDS.find((c) => c.type === selectedType) ?? COBAN_COMMANDS[0],
+    [selectedType],
+  );
+
+  const selectCommand = (cmd: CommandDef) => {
+    setSelectedType(cmd.type);
+    const defaults: Record<string, string> = {};
+    for (const p of cmd.params) {
+      defaults[p.key] = p.defaultValue;
+    }
+    setParamValues(defaults);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSending(true);
+    try {
+      let params: Record<string, unknown> | undefined;
+      if (selected.params.length > 0) {
+        params = {};
+        for (const p of selected.params) {
+          const raw = (paramValues[p.key] ?? p.defaultValue).trim();
+          params[p.key] = p.type === 'number' ? Number(raw) : raw;
+        }
+      }
+      await onSend(selected.type, params);
+      onClose();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const preview = buildPreview(imei, selected, paramValues);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-[#12151c] p-5 shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+          <div className="flex items-center gap-2">
+            <Terminal className="h-4 w-4 text-emerald-400" />
+            <div>
+              <h3 className="text-sm font-bold text-white">Coban GPS-311 Command Console</h3>
+              <p className="text-[11px] text-zinc-400">
+                {deviceName} &bull; <span className="font-mono-tabular">{imei}</span>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-400">
+              Command (A–Z)
+            </label>
+            <select
+              value={selected.type}
+              onChange={(e) => {
+                const next = COBAN_COMMANDS.find((c) => c.type === e.target.value);
+                if (next) selectCommand(next);
+              }}
+              className="w-full rounded-lg border border-zinc-700 bg-[#171b24] px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
+            >
+              {(['Tracking', 'Security', 'Alerts', 'Device'] as const).map((cat) => (
+                <optgroup key={cat} label={cat}>
+                  {COBAN_COMMANDS.filter((c) => c.category === cat).map((c) => (
+                    <option key={c.type} value={c.type}>
+                      [{c.code}] {c.label} ({c.type})
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <p className="mt-1.5 text-xs text-zinc-400">{selected.description}</p>
+          </div>
+
+          {selected.params.length > 0 && (
+            <div className="grid grid-cols-2 gap-2.5">
+              {selected.params.map((p) => (
+                <div key={p.key}>
+                  <label className="mb-1 block text-xs text-zinc-400">{p.label}</label>
+                  {p.type === 'select' && p.options ? (
+                    <select
+                      value={paramValues[p.key] ?? p.defaultValue}
+                      onChange={(e) =>
+                        setParamValues((prev) => ({ ...prev, [p.key]: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-zinc-700 bg-[#171b24] px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                    >
+                      {p.options.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      required
+                      type={p.type}
+                      value={paramValues[p.key] ?? p.defaultValue}
+                      onChange={(e) =>
+                        setParamValues((prev) => ({ ...prev, [p.key]: e.target.value }))
+                      }
+                      placeholder={p.placeholder}
+                      className="font-mono-tabular w-full rounded-lg border border-zinc-700 bg-[#171b24] px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="rounded-lg border border-zinc-800 bg-[#0d1015] px-3 py-2">
+            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+              Downlink Frame
+            </div>
+            <code className="font-mono-tabular mt-0.5 block break-all text-xs text-emerald-300">
+              {preview}
+            </code>
+          </div>
+
+          {selected.danger && (
+            <div className="flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                High-impact command ({selected.code}). Verify parameters before dispatching.
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer rounded-lg border border-zinc-700 px-4 py-2 text-xs text-zinc-300 hover:bg-zinc-800"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={sending}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 ${
+              selected.danger
+                ? 'bg-[#f43f5e] hover:bg-[#e11d48]'
+                : 'bg-[#10b981] hover:bg-[#059669]'
+            }`}
+          >
+            <Send className="h-3.5 w-3.5" />
+            {sending ? 'Sending...' : `Send [${selected.code}]`}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

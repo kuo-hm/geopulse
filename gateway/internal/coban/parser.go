@@ -31,6 +31,7 @@ type ParsedFrame struct {
 	Course     float64   `json:"course"`
 	Altitude   float64   `json:"altitude"`
 	AccOn      *bool     `json:"accOn,omitempty"`
+	BatteryPct *int      `json:"batteryPct,omitempty"`
 	FuelPct    *float64  `json:"fuelPct,omitempty"`
 	RecordedAt time.Time `json:"recordedAt"`
 	RawPayload string    `json:"rawPayload"`
@@ -115,6 +116,17 @@ func ParseFrame(raw string) (*ParsedFrame, error) {
 		if len(parts) > 2 && len(parts[2]) == 12 {
 			if t, err := time.Parse("060102150405", parts[2]); err == nil {
 				frame.RecordedAt = t.UTC()
+			}
+		}
+
+		// Some Coban variants (e.g. GPS103/311) send battery percentage like "100%" in parts[3] instead of phone.
+		if len(parts) > 3 {
+			p3 := strings.TrimSpace(parts[3])
+			if strings.HasSuffix(p3, "%") {
+				if pct, err := strconv.ParseFloat(strings.TrimSuffix(p3, "%"), 64); err == nil && pct >= 0 && pct <= 100 {
+					v := int(math.Round(pct))
+					frame.BatteryPct = &v
+				}
 			}
 		}
 

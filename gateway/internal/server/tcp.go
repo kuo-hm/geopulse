@@ -146,7 +146,7 @@ func (s *TCPServer) handleConn(ctx context.Context, conn net.Conn) {
 			}
 		}
 
-		if frame.Type == coban.FrameTypeTelemetry {
+		if frame.Type == coban.FrameTypeTelemetry || frame.Type == coban.FrameTypeStatus {
 			payload, _ := json.Marshal(frame)
 			if xerr := s.rdb.XAdd(ctx, &redis.XAddArgs{
 				Stream: StreamTelemetry,

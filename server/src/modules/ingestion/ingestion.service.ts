@@ -31,6 +31,7 @@ interface TelemetryPayload {
   course: number;
   altitude: number;
   accOn?: boolean;
+  batteryPct?: number;
   fuelPct?: number;
   recordedAt: string;
   rawPayload: string;
@@ -163,8 +164,21 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    if (data.type === 'status') {
+      await this.db
+        .update(devices)
+        .set({ status: 'online', lastSeenAt: new Date() })
+        .where(eq(devices.id, device.id));
+      this.notifications.broadcastDeviceData(device.ownerId, device.id, device.imei, 'status', data.rawPayload);
+      return;
+    }
+
     const recordedAt = data.recordedAt ? new Date(data.recordedAt) : new Date();
     const accOn = data.accOn ?? device.accOn;
+    const batteryPct =
+      data.batteryPct != null
+        ? Math.max(0, Math.min(100, Math.round(data.batteryPct)))
+        : undefined;
     const motionState: 'moving' | 'idle' | 'parked' =
       data.speedKmh >= 2 ? 'moving' : accOn ? 'idle' : 'parked';
 
@@ -201,6 +215,7 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         lastLon: data.gpsValid ? data.lon : device.lastLon,
         lastSpeedKmh: data.speedKmh,
         lastCourse: data.course,
+        batteryPct: batteryPct ?? device.batteryPct,
         fuelPct: data.fuelPct ?? device.fuelPct,
         odometerKm: sql`${devices.odometerKm} + ${addedKm}`,
         lastSeenAt: recordedAt,
@@ -218,6 +233,7 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         course: data.course,
         motionState,
         accOn,
+        batteryPct: updatedDevice.batteryPct,
         fuelPct: updatedDevice.fuelPct,
         recordedAt,
       }),
@@ -225,7 +241,10 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
       86400,
     );
 
-    this.notifications.broadcastPosition(updatedDevice, pos);
+    this.notifications.broadcastPosition(updatedDevice, {
+      ...pos,
+      batteryPct: updatedDevice.batteryPct,
+    });
 
     // Evaluate alarms
     if (data.alarm) {
@@ -289,10 +308,17 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
     const commandId = Number(map.commandId);
     if (!Number.isInteger(commandId) || commandId <= 0) return;
     const status = (map.status as 'pending' | 'sent' | 'acked' | 'failed') || 'sent';
-    await this.db
+    const [updated] = await this.db
       .update(commands)
       .set({ status, errorMsg: map.errorMsg || null, sentAt: status === 'sent' ? new Date() : undefined })
-      .where(eq(commands.id, commandId));
+      .where(eq(commands.id, commandId))
+      .returning();
+    if (updated) {
+      const [device] = await this.db.select().from(devices).where(eq(devices.id, updated.deviceId));
+      if (device) {
+        this.notifications.broadcastCommandResult(device.ownerId, device.id, updated.id, status, map.errorMsg);
+      }
+    }
   }
 
   private async createAndDispatchAlert(

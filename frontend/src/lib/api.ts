@@ -1,6 +1,32 @@
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') ?? 'http://localhost:8080/api';
 
+export type CobanCommandType =
+  | 'reset_factory'
+  | 'locate'
+  | 'set_interval'
+  | 'set_multi_tracking'
+  | 'clear_alarm'
+  | 'set_move'
+  | 'set_geofence'
+  | 'set_overspeed'
+  | 'set_timezone'
+  | 'cut_oil'
+  | 'resume_oil'
+  | 'arm'
+  | 'disarm'
+  | 'switch_sms_mode'
+  | 'set_angle_upload'
+  | 'query_status'
+  | 'reboot'
+  | 'set_sleep'
+  | 'set_distance_tracking'
+  | 'voice_monitor'
+  | 'low_battery_alarm'
+  | 'set_shock_sensitivity'
+  | 'cancel_tracking'
+  | 'set_low_voltage_alarm';
+
 export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
@@ -72,6 +98,24 @@ export interface ApiTripSegment {
   estimatedFuelL: number;
   estimatedFuelCost: number;
   pointCount: number;
+}
+
+export interface ApiSummaryReport {
+  deviceId: number;
+  deviceName: string;
+  imei: string;
+  from: string;
+  to: string;
+  totalDistanceKm: number;
+  tripCount: number;
+  stopCount: number;
+  totalDriveMin: number;
+  totalStopMin: number;
+  maxSpeedKmh: number;
+  estimatedFuelL: number;
+  estimatedFuelCost: number;
+  overspeedCount: number;
+  alarmCounts: Record<string, number>;
 }
 
 export interface ApiPosition {
@@ -227,7 +271,7 @@ class ApiClient {
 
   sendCommand(
     deviceId: number,
-    commandType: 'cut_oil' | 'resume_oil' | 'arm' | 'disarm' | 'locate' | 'clear_alarm',
+    commandType: CobanCommandType,
     params?: Record<string, unknown>,
   ) {
     return this.request<{ id: number; status: string }>(`/devices/${deviceId}/commands`, {
@@ -299,6 +343,12 @@ class ApiClient {
 
   ackAlert(alertId: number) {
     return this.request<void>(`/alerts/${alertId}/ack`, { method: 'POST' });
+  }
+
+  getSummary(deviceId: number, from: string, to: string) {
+    return this.request<ApiSummaryReport>(
+      `/devices/${deviceId}/reports/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    );
   }
 
   getSummaryCsvUrl(deviceId: number, from: string, to: string) {

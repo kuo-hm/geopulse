@@ -36,6 +36,7 @@ export function connectTelemetrySocket(token: string, activeDeviceId: number): S
       speedKmh: number;
       course?: number;
       accOn?: boolean;
+      batteryPct?: number;
       batteryMv?: number;
       fuelPct?: number | null;
       fuelLevelPct?: number | null;
@@ -47,6 +48,7 @@ export function connectTelemetrySocket(token: string, activeDeviceId: number): S
         speedKmh: payload.speedKmh,
         course: payload.course,
         accOn: payload.accOn,
+        batteryPct: payload.batteryPct,
         batteryMv: payload.batteryMv,
         fuelLevelPct: payload.fuelPct ?? payload.fuelLevelPct ?? undefined,
       });
@@ -58,6 +60,33 @@ export function connectTelemetrySocket(token: string, activeDeviceId: number): S
     (payload: { deviceId: number; status?: 'online' | 'offline'; online?: boolean }) => {
       const isOnline = payload.status ? payload.status === 'online' : Boolean(payload.online);
       useTelemetryStore.getState().setDeviceOnline(payload.deviceId, isOnline);
+    },
+  );
+
+  socket.on(
+    'device_data',
+    (payload: { deviceId: number; imei: string; frameType: string; rawPayload: string; receivedAt: string }) => {
+      useTelemetryStore
+        .getState()
+        .recordDeviceDataEvent(
+          payload.deviceId,
+          `${payload.frameType.toUpperCase()} frame`,
+          `Received ${payload.frameType}: ${payload.rawPayload}`,
+          payload.receivedAt,
+        );
+    },
+  );
+
+  socket.on(
+    'command_result',
+    (payload: { commandId: number; deviceId: number; status: string; errorMsg?: string; timestamp: string }) => {
+      const msg =
+        payload.status === 'failed'
+          ? `Gateway failed command #${payload.commandId}: ${payload.errorMsg ?? 'error'}`
+          : `Gateway ${payload.status} command #${payload.commandId}`;
+      useTelemetryStore
+        .getState()
+        .recordDeviceDataEvent(payload.deviceId, `CMD ${payload.status}`, msg, payload.timestamp);
     },
   );
 
