@@ -45,8 +45,16 @@ export class NotificationsService {
     commandId: number,
     status: string,
     errorMsg?: string | null,
+    responsePayload?: string | null,
   ) {
-    const payload = { commandId, deviceId, status, errorMsg: errorMsg || undefined, timestamp: new Date().toISOString() };
+    const payload = {
+      commandId,
+      deviceId,
+      status,
+      errorMsg: errorMsg || undefined,
+      responsePayload: responsePayload || undefined,
+      timestamp: new Date().toISOString(),
+    };
     this.gateway.emitToUser(ownerId, 'command_result', payload);
     this.gateway.emitToDevice(deviceId, 'command_result', payload);
   }

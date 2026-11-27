@@ -181,8 +181,10 @@ export const commands = pgTable(
     rawCommand: text('raw_command').notNull(),
     status: text('status').$type<'pending' | 'sent' | 'acked' | 'failed'>().notNull().default('pending'),
     errorMsg: text('error_msg'),
+    responsePayload: text('response_payload'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
+    ackedAt: timestamp('acked_at', { withTimezone: true }),
   },
   (t) => [index('commands_device_status_idx').on(t.deviceId, t.status, t.id)],
 );

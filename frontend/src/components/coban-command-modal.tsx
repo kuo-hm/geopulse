@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { AlertTriangle, Send, Terminal, X } from 'lucide-react';
-import type { CobanCommandType } from '@/lib/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, History, RefreshCw, Send, Terminal, X } from 'lucide-react';
+import { api, type ApiCommand, type CobanCommandType } from '@/lib/api';
+import { useTelemetryStore } from '@/store/use-telemetry-store';
 
 interface CommandParamDef {
   key: string;
@@ -330,16 +331,51 @@ function buildPreview(imei: string, cmd: CommandDef, values: Record<string, stri
 }
 
 interface CobanCommandModalProps {
+  deviceId: number;
   deviceName: string;
   imei: string;
+  initialTab?: 'send' | 'history';
   onClose: () => void;
   onSend: (commandType: CobanCommandType, params?: Record<string, unknown>) => Promise<void>;
 }
 
-export function CobanCommandModal({ deviceName, imei, onClose, onSend }: CobanCommandModalProps) {
+const STATUS_BADGE: Record<ApiCommand['status'], string> = {
+  pending: 'border-amber-500/35 bg-amber-500/10 text-amber-300',
+  sent: 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300',
+  acked: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
+  failed: 'border-rose-500/35 bg-rose-500/10 text-rose-300',
+};
+
+export function CobanCommandModal({
+  deviceId,
+  deviceName,
+  imei,
+  initialTab = 'send',
+  onClose,
+  onSend,
+}: CobanCommandModalProps) {
+  const { lastReceivedEvent } = useTelemetryStore();
+  const [tab, setTab] = useState<'send' | 'history'>(initialTab);
   const [selectedType, setSelectedType] = useState<CobanCommandType>('query_status');
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
+  const [history, setHistory] = useState<ApiCommand[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  const loadHistory = useCallback(() => {
+    setLoadingHistory(true);
+    api
+      .listCommands(deviceId, 50)
+      .then((res) => setHistory(res.items ?? []))
+      .catch(() => setHistory([]))
+      .finally(() => setLoadingHistory(false));
+  }, [deviceId]);
+
+  useEffect(() => {
+    if (tab === 'history') {
+      loadHistory();
+    }
+  }, [tab, loadHistory, lastReceivedEvent?.at]);
 
   const selected = useMemo(
     () => COBAN_COMMANDS.find((c) => c.type === selectedType) ?? COBAN_COMMANDS[0],
@@ -368,7 +404,8 @@ export function CobanCommandModal({ deviceName, imei, onClose, onSend }: CobanCo
         }
       }
       await onSend(selected.type, params);
-      onClose();
+      setTab('history');
+      loadHistory();
     } finally {
       setSending(false);
     }
@@ -378,10 +415,7 @@ export function CobanCommandModal({ deviceName, imei, onClose, onSend }: CobanCo
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-[#12151c] p-5 shadow-2xl"
-      >
+      <div className="w-full max-w-xl rounded-2xl border border-zinc-800 bg-[#12151c] p-5 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
           <div className="flex items-center gap-2">
             <Terminal className="h-4 w-4 text-emerald-400" />
@@ -400,6 +434,49 @@ export function CobanCommandModal({ deviceName, imei, onClose, onSend }: CobanCo
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        <div className="mt-3 flex items-center justify-between border-b border-zinc-800/80 pb-2">
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTab('send')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                tab === 'send'
+                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                  : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+              }`}
+            >
+              <Send className="h-3.5 w-3.5" />
+              Send Command
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('history')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                tab === 'history'
+                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
+                  : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+              }`}
+            >
+              <History className="h-3.5 w-3.5" />
+              History ({history.length})
+            </button>
+          </div>
+          {tab === 'history' && (
+            <button
+              type="button"
+              onClick={loadHistory}
+              disabled={loadingHistory}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-zinc-700 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${loadingHistory ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          )}
+        </div>
+
+        {tab === 'send' ? (
+          <form onSubmit={handleSubmit}>
 
         <div className="mt-4 space-y-3">
           <div>
@@ -504,6 +581,61 @@ export function CobanCommandModal({ deviceName, imei, onClose, onSend }: CobanCo
           </button>
         </div>
       </form>
+        ) : (
+          <div className="mt-3 max-h-[380px] space-y-2 overflow-y-auto pr-1">
+            {loadingHistory && history.length === 0 ? (
+              <div className="py-10 text-center text-xs text-zinc-500">Loading command history...</div>
+            ) : history.length === 0 ? (
+              <div className="py-10 text-center text-xs text-zinc-500">
+                No commands sent to this device yet.
+              </div>
+            ) : (
+              history.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-zinc-800 bg-[#0d1015] p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-white">
+                        #{item.id} {item.commandType}
+                      </span>
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${STATUS_BADGE[item.status]}`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
+                    <span className="font-mono-tabular text-[11px] text-zinc-500">
+                      {new Date(item.sentAt ?? item.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-[11px] text-zinc-400">
+                    <span className="text-zinc-500">Sent:</span>{' '}
+                    <code className="font-mono-tabular text-zinc-200">{item.rawCommand}</code>
+                  </div>
+                  {item.responsePayload && (
+                    <div className="mt-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-200">
+                      <span className="text-emerald-400">Response:</span>{' '}
+                      <code className="font-mono-tabular break-all">{item.responsePayload}</code>
+                      {item.ackedAt && (
+                        <span className="ml-2 text-[10px] text-emerald-400/80">
+                          ({new Date(item.ackedAt).toLocaleTimeString()})
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {item.errorMsg && (
+                    <div className="mt-1 rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300">
+                      Error: {item.errorMsg}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+    </div>
     </div>
   );
 }

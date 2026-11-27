@@ -79,11 +79,20 @@ export function connectTelemetrySocket(token: string, activeDeviceId: number): S
 
   socket.on(
     'command_result',
-    (payload: { commandId: number; deviceId: number; status: string; errorMsg?: string; timestamp: string }) => {
+    (payload: {
+      commandId: number;
+      deviceId: number;
+      status: string;
+      errorMsg?: string;
+      responsePayload?: string;
+      timestamp: string;
+    }) => {
       const msg =
         payload.status === 'failed'
           ? `Gateway failed command #${payload.commandId}: ${payload.errorMsg ?? 'error'}`
-          : `Gateway ${payload.status} command #${payload.commandId}`;
+          : payload.responsePayload
+            ? `Acked #${payload.commandId}: ${payload.responsePayload}`
+            : `Gateway ${payload.status} command #${payload.commandId}`;
       useTelemetryStore
         .getState()
         .recordDeviceDataEvent(payload.deviceId, `CMD ${payload.status}`, msg, payload.timestamp);

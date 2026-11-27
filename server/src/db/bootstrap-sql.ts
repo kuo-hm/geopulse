@@ -136,9 +136,13 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
       raw_command TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending',
       error_msg TEXT,
+      response_payload TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      sent_at TIMESTAMPTZ
+      sent_at TIMESTAMPTZ,
+      acked_at TIMESTAMPTZ
     );
+    ALTER TABLE commands ADD COLUMN IF NOT EXISTS response_payload TEXT;
+    ALTER TABLE commands ADD COLUMN IF NOT EXISTS acked_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS commands_device_status_idx ON commands (device_id, status, id);
   `);
 

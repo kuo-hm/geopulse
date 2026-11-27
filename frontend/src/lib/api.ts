@@ -130,6 +130,19 @@ export interface ApiPosition {
   recordedAt: string;
 }
 
+export interface ApiCommand {
+  id: number;
+  deviceId: number;
+  commandType: string;
+  rawCommand: string;
+  status: 'pending' | 'sent' | 'acked' | 'failed';
+  errorMsg?: string | null;
+  responsePayload?: string | null;
+  createdAt: string;
+  sentAt?: string | null;
+  ackedAt?: string | null;
+}
+
 class ApiClient {
   private getToken(): string | null {
     if (typeof window === 'undefined') return null;
@@ -281,6 +294,12 @@ class ApiClient {
         ...(params ? { params } : {}),
       }),
     });
+  }
+
+  listCommands(deviceId: number, limit = 50) {
+    return this.request<{ items: ApiCommand[]; nextCursor: number | null }>(
+      `/devices/${deviceId}/commands?limit=${limit}`,
+    );
   }
 
   listGeofences() {

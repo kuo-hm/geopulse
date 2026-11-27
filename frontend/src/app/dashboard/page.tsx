@@ -72,6 +72,7 @@ export default function DashboardCockpitPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [confirmCutOilOpen, setConfirmCutOilOpen] = useState(false);
   const [commandsModalOpen, setCommandsModalOpen] = useState(false);
+  const [commandsModalTab, setCommandsModalTab] = useState<'send' | 'history'>('send');
   const [bindModalOpen, setBindModalOpen] = useState(false);
   const [newImei, setNewImei] = useState('');
   const [newName, setNewName] = useState('');
@@ -670,7 +671,20 @@ export default function DashboardCockpitPage() {
               )}
               <button
                 type="button"
-                onClick={() => setCommandsModalOpen(true)}
+                onClick={() => {
+                  setCommandsModalTab('history');
+                  setCommandsModalOpen(true);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-zinc-700/80 bg-[#171c23] px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-cyan-500/50 hover:text-cyan-300"
+              >
+                History
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCommandsModalTab('send');
+                  setCommandsModalOpen(true);
+                }}
                 className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-zinc-700/80 bg-[#171c23] px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-emerald-500/50 hover:text-emerald-300"
               >
                 <Terminal className="h-3 w-3" />
@@ -750,8 +764,10 @@ export default function DashboardCockpitPage() {
 
       {commandsModalOpen && activeDevice && (
         <CobanCommandModal
+          deviceId={activeDevice.id}
           deviceName={activeDevice.name}
           imei={activeDevice.imei}
+          initialTab={commandsModalTab}
           onClose={() => setCommandsModalOpen(false)}
           onSend={(commandType, params) => triggerCommand(commandType, params)}
         />

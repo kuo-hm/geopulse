@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -169,6 +169,7 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         .update(devices)
         .set({ status: 'online', lastSeenAt: new Date() })
         .where(eq(devices.id, device.id));
+      await this.ackMatchingCommand(device, ['query_status'], data.rawPayload);
       this.notifications.broadcastDeviceData(device.ownerId, device.id, device.imei, 'status', data.rawPayload);
       return;
     }
@@ -246,6 +247,12 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
       batteryPct: updatedDevice.batteryPct,
     });
 
+    if (data.commandAck) {
+      await this.ackMatchingCommand(updatedDevice, [data.commandAck], data.rawPayload);
+    } else if (data.keyword === 'tracker') {
+      await this.ackMatchingCommand(updatedDevice, ['locate'], data.rawPayload, 30_000);
+    }
+
     // Evaluate alarms
     if (data.alarm) {
       await this.createAndDispatchAlert(updatedDevice, {
@@ -302,6 +309,43 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         });
       }
     }
+  }
+
+  private async ackMatchingCommand(
+    device: Device,
+    commandTypes: string[],
+    rawPayload: string,
+    maxAgeMs = 120_000,
+  ) {
+    const cutoff = new Date(Date.now() - maxAgeMs);
+    const [pendingCmd] = await this.db
+      .select()
+      .from(commands)
+      .where(
+        and(
+          eq(commands.deviceId, device.id),
+          eq(commands.status, 'sent'),
+          inArray(commands.commandType, commandTypes),
+          gte(commands.sentAt, cutoff),
+        ),
+      )
+      .orderBy(desc(commands.id))
+      .limit(1);
+    if (!pendingCmd) return;
+
+    const now = new Date();
+    await this.db
+      .update(commands)
+      .set({ status: 'acked', responsePayload: rawPayload, ackedAt: now })
+      .where(eq(commands.id, pendingCmd.id));
+    this.notifications.broadcastCommandResult(
+      device.ownerId,
+      device.id,
+      pendingCmd.id,
+      'acked',
+      null,
+      rawPayload,
+    );
   }
 
   private async handleCommandResult(map: Record<string, string>) {
