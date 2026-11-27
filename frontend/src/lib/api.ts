@@ -31,6 +31,7 @@ export interface ApiDevice {
   armed?: boolean | null;
   fuelLPer100Km?: number | null;
   fuelPricePerLiter?: number | null;
+  overspeedKmh?: number | null;
   lastSeenAt?: string | null;
 }
 
@@ -186,6 +187,7 @@ class ApiClient {
   bindDevice(input: {
     imei: string;
     name: string;
+    plateNumber?: string;
     vehicleType?: 'car' | 'motorcycle' | 'truck' | 'van' | 'asset';
     fuelLPer100Km?: number;
   }) {
@@ -194,9 +196,32 @@ class ApiClient {
       body: JSON.stringify({
         imei: input.imei,
         name: input.name,
+        ...(input.plateNumber ? { plateNumber: input.plateNumber } : {}),
         vehicleType: input.vehicleType ?? 'car',
         ...(input.fuelLPer100Km !== undefined ? { fuelLPer100Km: input.fuelLPer100Km } : {}),
       }),
+    });
+  }
+
+  updateDevice(
+    id: number,
+    payload: {
+      name?: string;
+      plateNumber?: string;
+      vehicleType?: 'car' | 'motorcycle' | 'truck' | 'van' | 'asset';
+      overspeedKmh?: number;
+      fuelLPer100Km?: number;
+    },
+  ) {
+    return this.request<ApiDevice>(`/devices/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteDevice(id: number) {
+    return this.request<void>(`/devices/${id}`, {
+      method: 'DELETE',
     });
   }
 

@@ -202,6 +202,64 @@ export async function buildTacticalMapStyle(options: {
   return FALLBACK_DARK_STYLE;
 }
 
+export type MapLayerMode = 'dark' | 'satellite' | 'hybrid';
+
+export function buildSatelliteStyle(hybrid: boolean): StyleSpecification {
+  const sources: StyleSpecification['sources'] = {
+    'esri-satellite': {
+      type: 'raster',
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      ],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: 'Esri World Imagery',
+    },
+  };
+
+  const layers: LayerSpecification[] = [
+    {
+      id: 'esri-satellite-layer',
+      type: 'raster',
+      source: 'esri-satellite',
+      minzoom: 0,
+      maxzoom: 22,
+    },
+  ];
+
+  if (hybrid) {
+    sources['carto-labels'] = {
+      type: 'raster',
+      tiles: ['https://basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      maxzoom: 19,
+    };
+    layers.push({
+      id: 'carto-labels-layer',
+      type: 'raster',
+      source: 'carto-labels',
+      minzoom: 0,
+      maxzoom: 22,
+    });
+  }
+
+  return {
+    version: 8,
+    name: hybrid ? 'GeoPulse Satellite Hybrid' : 'GeoPulse Satellite',
+    sources,
+    layers,
+  };
+}
+
+export async function buildMapStyle(
+  mode: MapLayerMode,
+  options: { enable3dBuildings?: boolean } = {},
+): Promise<StyleSpecification> {
+  if (mode === 'satellite') return buildSatelliteStyle(false);
+  if (mode === 'hybrid') return buildSatelliteStyle(true);
+  return buildTacticalMapStyle(options);
+}
+
 export const CYAN_TRAIL_OUTER_LAYER: Omit<LineLayerSpecification, 'source'> = {
   id: 'cyan-trail-outer',
   type: 'line',

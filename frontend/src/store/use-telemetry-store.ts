@@ -2,10 +2,17 @@
 
 import { create } from 'zustand';
 
+export type VehicleType = 'car' | 'motorcycle' | 'truck' | 'van' | 'asset';
+export type MarkerStyleMode = 'auto-3d' | 'motorcycle' | 'car' | 'truck' | 'arrow';
+export type MapLayerMode = 'dark' | 'satellite' | 'hybrid';
+
 export interface VehicleTelemetry {
   id: number;
   name: string;
   model: string;
+  vehicleType: VehicleType;
+  plateNumber?: string | null;
+  overspeedKmh?: number | null;
   imei: string;
   online: boolean;
   speedKmh: number;
@@ -72,73 +79,6 @@ export interface TripLogRow {
 
 export const DEFAULT_LAT = 33.88355171967419;
 export const DEFAULT_LNG = -6.9663264745754025;
-
-const SHOWCASE_VEHICLES: VehicleTelemetry[] = [
-  {
-    id: 1,
-    name: 'Toyota Hilux · GPS-311',
-    model: 'Baanool GPS-311',
-    imei: '864290041289311',
-    online: true,
-    speedKmh: 64,
-    accOn: true,
-    batteryVolts: 12.8,
-    fuelPct: 74,
-    oilCut: false,
-    armed: false,
-    lat: DEFAULT_LAT,
-    lng: DEFAULT_LNG,
-    heading: 38,
-    trail: [
-      [-6.9713, 33.8802],
-      [-6.9681, 33.8824],
-      [-6.9695, 33.8838],
-      [-6.9676, 33.8852],
-      [-6.9655, 33.8837],
-      [-6.9668, 33.8826],
-      [DEFAULT_LNG, DEFAULT_LAT],
-      [-6.9627, 33.8865],
-    ],
-  },
-  {
-    id: 2,
-    name: 'Ford Transit · UNIT-408',
-    model: 'Coban GPS103',
-    imei: '864290041289408',
-    online: true,
-    speedKmh: 68,
-    accOn: true,
-    batteryVolts: 13.4,
-    fuelPct: 62,
-    oilCut: false,
-    armed: true,
-    lat: 33.888,
-    lng: -6.9599,
-    heading: 112,
-    trail: [
-      [-6.9669, 33.884],
-      [-6.9629, 33.886],
-      [-6.9599, 33.888],
-    ],
-  },
-  {
-    id: 3,
-    name: 'Isuzu NPR · LOG-204',
-    model: 'Baanool GPS-311',
-    imei: '864290041289204',
-    online: false,
-    speedKmh: 0,
-    accOn: false,
-    batteryVolts: 12.4,
-    fuelPct: 48,
-    oilCut: false,
-    armed: true,
-    lat: 33.877,
-    lng: -6.9719,
-    heading: 0,
-    trail: [[-6.9719, 33.877]],
-  },
-];
 
 export const SHOWCASE_PLAYBACK_POINTS: PlaybackPoint[] = [
   { time: '08:00', lng: -6.9764, lat: 33.8802, speedKmh: 8, fuelPct: 82 },
@@ -308,11 +248,15 @@ interface TelemetryState {
   activeDeviceId: number;
   alerts: LiveAlertItem[];
   geofences: GeofenceZone[];
+  markerStyle: MarkerStyleMode;
+  mapLayer: MapLayerMode;
   setAuth: (accessToken: string, refreshToken: string, email: string) => void;
   clearAuth: () => void;
   setSocketConnected: (connected: boolean) => void;
   setActiveDeviceId: (id: number) => void;
+  setDevices: (devices: VehicleTelemetry[]) => void;
   addOrUpdateDevice: (device: VehicleTelemetry) => void;
+  removeDevice: (id: number) => void;
   applyLivePosition: (payload: {
     deviceId: number;
     lat: number;
@@ -328,8 +272,11 @@ interface TelemetryState {
     deviceId: number,
     patch: Partial<Pick<VehicleTelemetry, 'oilCut' | 'armed'>>,
   ) => void;
+  setAlerts: (alerts: LiveAlertItem[]) => void;
   pushAlert: (alert: LiveAlertItem) => void;
   dismissAlert: (id: string) => void;
+  setMarkerStyle: (style: MarkerStyleMode) => void;
+  setMapLayer: (layer: MapLayerMode) => void;
   addGeofence: (gf: GeofenceZone) => void;
   updateGeofence: (id: string, patch: Partial<GeofenceZone>) => void;
   removeGeofence: (id: string) => void;
@@ -342,11 +289,19 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
     typeof window !== 'undefined' ? localStorage.getItem('geopulse_refresh_token') : null,
   userEmail:
     typeof window !== 'undefined' ? localStorage.getItem('geopulse_user_email') : null,
-  socketConnected: true,
-  devices: SHOWCASE_VEHICLES,
-  activeDeviceId: 1,
-  alerts: [{ id: 'alert-1', title: 'Overspeed Alert · 118 km/h', severity: 'critical' }],
+  socketConnected: false,
+  devices: [],
+  activeDeviceId: 0,
+  alerts: [],
   geofences: SHOWCASE_GEOFENCES,
+  markerStyle:
+    (typeof window !== 'undefined'
+      ? (localStorage.getItem('geopulse_marker_style') as MarkerStyleMode | null)
+      : null) ?? 'auto-3d',
+  mapLayer:
+    (typeof window !== 'undefined'
+      ? (localStorage.getItem('geopulse_map_layer') as MapLayerMode | null)
+      : null) ?? 'dark',
 
   setAuth: (accessToken, refreshToken, email) => {
     if (typeof window !== 'undefined') {
@@ -363,12 +318,20 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
       localStorage.removeItem('geopulse_refresh_token');
       localStorage.removeItem('geopulse_user_email');
     }
-    set({ accessToken: null, refreshToken: null, userEmail: null });
+    set({ accessToken: null, refreshToken: null, userEmail: null, devices: [], alerts: [] });
   },
 
   setSocketConnected: (socketConnected) => set({ socketConnected }),
 
   setActiveDeviceId: (activeDeviceId) => set({ activeDeviceId }),
+
+  setDevices: (devices) =>
+    set((state) => ({
+      devices,
+      activeDeviceId: devices.some((d) => d.id === state.activeDeviceId)
+        ? state.activeDeviceId
+        : (devices[0]?.id ?? 0),
+    })),
 
   addOrUpdateDevice: (device) =>
     set((state) => {
@@ -378,6 +341,14 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
           ? state.devices.map((d) => (d.id === device.id ? device : d))
           : [device, ...state.devices],
       };
+    }),
+
+  removeDevice: (id) =>
+    set((state) => {
+      const remaining = state.devices.filter((d) => d.id !== id);
+      const nextActive =
+        state.activeDeviceId === id ? (remaining[0]?.id ?? 0) : state.activeDeviceId;
+      return { devices: remaining, activeDeviceId: nextActive };
     }),
 
   applyLivePosition: (payload) =>
@@ -415,6 +386,8 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
       devices: state.devices.map((d) => (d.id === deviceId ? { ...d, ...patch } : d)),
     })),
 
+  setAlerts: (alerts) => set({ alerts }),
+
   pushAlert: (alert) =>
     set((state) => ({
       alerts: [alert, ...state.alerts.filter((a) => a.id !== alert.id)],
@@ -424,6 +397,20 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
     set((state) => ({
       alerts: state.alerts.filter((a) => a.id !== id),
     })),
+
+  setMarkerStyle: (markerStyle) => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('geopulse_marker_style', markerStyle);
+    }
+    set({ markerStyle });
+  },
+
+  setMapLayer: (mapLayer) => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('geopulse_map_layer', mapLayer);
+    }
+    set({ mapLayer });
+  },
 
   addGeofence: (gf) =>
     set((state) => ({
