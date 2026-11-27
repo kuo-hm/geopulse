@@ -4,7 +4,7 @@ WORKDIR /app
 
 FROM base AS deps
 COPY package.json pnpm-lock.yaml* ./
-RUN pnpm install --frozen-lockfile || pnpm install
+RUN pnpm install --frozen-lockfile --config.strictDepBuilds=false || pnpm install --config.strictDepBuilds=false
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
