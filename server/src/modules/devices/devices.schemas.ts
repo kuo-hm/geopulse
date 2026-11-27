@@ -1,0 +1,39 @@
+import { z } from 'zod';
+
+export const createDeviceSchema = z.object({
+  imei: z.string().regex(/^\d{10,20}$/, 'IMEI must be 10-20 digits'),
+  name: z.string().trim().min(1).max(100),
+  plateNumber: z.string().trim().max(30).optional(),
+  vehicleType: z.enum(['car', 'motorcycle', 'truck', 'van', 'asset']).default('car'),
+  simNumber: z.string().trim().max(30).optional(),
+  fuelLPer100Km: z.number().positive().max(100).default(8.0),
+  fuelPricePerLiter: z.number().positive().max(50).default(1.5),
+  fuelTankCapacityL: z.number().positive().max(2000).default(60.0),
+});
+export type CreateDeviceInput = z.infer<typeof createDeviceSchema>;
+
+export const updateDeviceSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  plateNumber: z.string().trim().max(30).optional(),
+  vehicleType: z.enum(['car', 'motorcycle', 'truck', 'van', 'asset']).optional(),
+  simNumber: z.string().trim().max(30).optional(),
+  authorizedPhones: z.array(z.string().trim().min(3).max(30)).max(5).optional(),
+  odometerKm: z.number().min(0).optional(),
+  overspeedKmh: z.number().int().min(10).max(300).optional(),
+  moveRadiusM: z.number().int().min(50).max(10000).optional(),
+  sleepMode: z.enum(['off', 'time', 'shock', 'acc']).optional(),
+  shockSensitivity: z.number().int().min(1).max(3).optional(),
+  reportIntervalS: z.number().int().min(5).max(86400).optional(),
+  fuelLPer100Km: z.number().positive().max(100).optional(),
+  fuelPricePerLiter: z.number().positive().max(50).optional(),
+  fuelTankCapacityL: z.number().positive().max(2000).optional(),
+});
+export type UpdateDeviceInput = z.infer<typeof updateDeviceSchema>;
+
+export const createShareSchema = z.object({
+  email: z.string().trim().email().toLowerCase().optional(),
+  role: z.enum(['viewer', 'controller']).default('viewer'),
+  publicLink: z.boolean().default(false),
+  expiresInHours: z.number().int().min(1).max(8760).default(24),
+});
+export type CreateShareInput = z.infer<typeof createShareSchema>;

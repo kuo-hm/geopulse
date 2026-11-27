@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+
+/gateway
+/gateway.exe
+*.exe
+*.test
+*.out
+/bin/
+/vendor/

@@ -1,0 +1,321 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { InjectDrizzle } from '@nestjs/drizzle';
+import { eq, sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import type { Database } from '../../db/database.js';
+import { alerts, commands, devices, positions, type Device } from '../../db/schema.js';
+import { RedisService } from '../../redis/redis.service.js';
+import { CommandsService } from '../commands/commands.service.js';
+import { GeofencesService } from '../geofences/geofences.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { haversineKm } from '../reports/reports.service.js';
+
+const STREAM_TELEMETRY = 'gps:telemetry';
+const STREAM_STATUS = 'gps:status';
+const STREAM_CMD_RESULTS = 'gps:command_results';
+const GROUP_NAME = 'geopulse-server';
+const CONSUMER_NAME = `consumer-${process.pid}`;
+
+interface TelemetryPayload {
+  type: string;
+  imei: string;
+  keyword?: string;
+  alarm?: string;
+  commandAck?: string;
+  gpsValid: boolean;
+  lat: number;
+  lon: number;
+  speedKmh: number;
+  course: number;
+  altitude: number;
+  accOn?: boolean;
+  fuelPct?: number;
+  recordedAt: string;
+  rawPayload: string;
+}
+
+@Injectable()
+export class IngestionService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(IngestionService.name);
+  private running = false;
+  private blockingRedis: Redis | null = null;
+
+  constructor(
+    @InjectDrizzle() private readonly db: Database,
+    private readonly redis: RedisService,
+    private readonly commandsService: CommandsService,
+    private readonly geofencesService: GeofencesService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  async onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    this.running = true;
+    this.blockingRedis = this.redis.createBlockingClient();
+    await this.ensureGroups();
+    void this.consumeLoop();
+  }
+
+  async onModuleDestroy() {
+    this.running = false;
+    if (this.blockingRedis) {
+      try {
+        await this.blockingRedis.quit();
+      } catch {
+        this.blockingRedis.disconnect();
+      }
+      this.blockingRedis = null;
+    }
+  }
+
+  private async ensureGroups() {
+    for (const stream of [STREAM_TELEMETRY, STREAM_STATUS, STREAM_CMD_RESULTS]) {
+      try {
+        await this.redis.client.xgroup('CREATE', stream, GROUP_NAME, '0', 'MKSTREAM');
+      } catch (err) {
+        const msg = String(err);
+        if (!msg.includes('BUSYGROUP')) {
+          this.logger.warn('Failed creating Redis stream group', { stream, error: msg });
+        }
+      }
+    }
+  }
+
+  private async consumeLoop() {
+    while (this.running && this.blockingRedis) {
+      try {
+        const res = await this.blockingRedis.xreadgroup(
+          'GROUP',
+          GROUP_NAME,
+          CONSUMER_NAME,
+          'COUNT',
+          50,
+          'BLOCK',
+          2000,
+          'STREAMS',
+          STREAM_STATUS,
+          STREAM_TELEMETRY,
+          STREAM_CMD_RESULTS,
+          '>',
+          '>',
+          '>',
+        );
+        if (!res) continue;
+
+        for (const [stream, entries] of res as Array<[string, Array<[string, string[]]>]>) {
+          for (const [id, fields] of entries) {
+            const map = fieldsToMap(fields);
+            try {
+              if (stream === STREAM_STATUS) {
+                await this.handleStatus(map.imei, map.status as 'online' | 'offline');
+              } else if (stream === STREAM_TELEMETRY && map.payload) {
+                await this.handleTelemetry(JSON.parse(map.payload) as TelemetryPayload);
+              } else if (stream === STREAM_CMD_RESULTS) {
+                await this.handleCommandResult(map);
+              }
+              await this.redis.client.xack(stream, GROUP_NAME, id);
+            } catch (err) {
+              this.logger.error('Failed processing stream entry', { stream, id, error: String(err) });
+            }
+          }
+        }
+      } catch (err) {
+        if (this.running) {
+          this.logger.warn('Redis stream read error', { error: String(err) });
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
+    }
+  }
+
+  async handleStatus(imei: string, status: 'online' | 'offline') {
+    if (!imei || !status) return;
+    const [device] = await this.db
+      .update(devices)
+      .set({ status, lastSeenAt: new Date() })
+      .where(eq(devices.imei, imei))
+      .returning();
+    if (!device) return;
+
+    this.notifications.broadcastDeviceStatus(device.ownerId, device.id, device.imei, status);
+    if (status === 'online') {
+      await this.commandsService.flushPendingForDevice(device.id, device.imei);
+    }
+  }
+
+  async handleTelemetry(data: TelemetryPayload) {
+    const [device] = await this.db.select().from(devices).where(eq(devices.imei, data.imei));
+    if (!device) {
+      this.logger.debug('Ignoring telemetry for unregistered IMEI', { imei: data.imei });
+      return;
+    }
+
+    const recordedAt = data.recordedAt ? new Date(data.recordedAt) : new Date();
+    const accOn = data.accOn ?? device.accOn;
+    const motionState: 'moving' | 'idle' | 'parked' =
+      data.speedKmh >= 2 ? 'moving' : accOn ? 'idle' : 'parked';
+
+    let addedKm = 0;
+    if (data.gpsValid && device.lastLat != null && device.lastLon != null) {
+      const dist = haversineKm(device.lastLat, device.lastLon, data.lat, data.lon);
+      if (dist < 50) addedKm = dist; // ignore GPS jump artifacts
+    }
+
+    const [pos] = await this.db
+      .insert(positions)
+      .values({
+        deviceId: device.id,
+        lat: data.lat,
+        lon: data.lon,
+        speedKmh: data.speedKmh,
+        course: data.course,
+        altitude: data.altitude ?? 0,
+        gpsValid: data.gpsValid,
+        accOn,
+        fuelPct: data.fuelPct ?? null,
+        rawPayload: data.rawPayload,
+        recordedAt,
+      })
+      .returning();
+
+    const [updatedDevice] = await this.db
+      .update(devices)
+      .set({
+        status: 'online',
+        motionState,
+        accOn,
+        lastLat: data.gpsValid ? data.lat : device.lastLat,
+        lastLon: data.gpsValid ? data.lon : device.lastLon,
+        lastSpeedKmh: data.speedKmh,
+        lastCourse: data.course,
+        fuelPct: data.fuelPct ?? device.fuelPct,
+        odometerKm: sql`${devices.odometerKm} + ${addedKm}`,
+        lastSeenAt: recordedAt,
+      })
+      .where(eq(devices.id, device.id))
+      .returning();
+
+    await this.redis.client.set(
+      `device:latest:${device.imei}`,
+      JSON.stringify({
+        deviceId: device.id,
+        lat: updatedDevice.lastLat,
+        lon: updatedDevice.lastLon,
+        speedKmh: data.speedKmh,
+        course: data.course,
+        motionState,
+        accOn,
+        fuelPct: updatedDevice.fuelPct,
+        recordedAt,
+      }),
+      'EX',
+      86400,
+    );
+
+    this.notifications.broadcastPosition(updatedDevice, pos);
+
+    // Evaluate alarms
+    if (data.alarm) {
+      await this.createAndDispatchAlert(updatedDevice, {
+        type: data.alarm,
+        severity: ['sos', 'power_cut', 'vibration', 'move', 'door'].includes(data.alarm) ? 'critical' : 'warning',
+        lat: data.lat,
+        lon: data.lon,
+        speedKmh: data.speedKmh,
+        message: `${device.name}: ${data.alarm.replace(/_/g, ' ')} alert`,
+        recordedAt,
+      });
+    }
+
+    if (data.speedKmh > device.overspeedKmh && data.alarm !== 'overspeed') {
+      await this.createAndDispatchAlert(updatedDevice, {
+        type: 'overspeed',
+        severity: 'warning',
+        lat: data.lat,
+        lon: data.lon,
+        speedKmh: data.speedKmh,
+        message: `${device.name} exceeded speed limit (${data.speedKmh} > ${device.overspeedKmh} km/h)`,
+        recordedAt,
+      });
+    }
+
+    if (
+      data.fuelPct != null &&
+      device.fuelPct != null &&
+      motionState === 'parked' &&
+      device.fuelPct - data.fuelPct >= 10
+    ) {
+      await this.createAndDispatchAlert(updatedDevice, {
+        type: 'fuel_theft',
+        severity: 'critical',
+        lat: data.lat,
+        lon: data.lon,
+        speedKmh: data.speedKmh,
+        message: `${device.name}: sudden fuel drop (${device.fuelPct}% -> ${data.fuelPct}%) while parked`,
+        recordedAt,
+      });
+    }
+
+    if (data.gpsValid) {
+      const transitions = await this.geofencesService.evaluateDeviceGeofences(device.id, data.lat, data.lon);
+      for (const tr of transitions) {
+        await this.createAndDispatchAlert(updatedDevice, {
+          type: tr.event,
+          severity: 'warning',
+          lat: data.lat,
+          lon: data.lon,
+          speedKmh: data.speedKmh,
+          message: `${device.name} ${tr.event === 'geofence_enter' ? 'entered' : 'exited'} geofence "${tr.geofenceName}"`,
+          recordedAt,
+        });
+      }
+    }
+  }
+
+  private async handleCommandResult(map: Record<string, string>) {
+    const commandId = Number(map.commandId);
+    if (!Number.isInteger(commandId) || commandId <= 0) return;
+    const status = (map.status as 'pending' | 'sent' | 'acked' | 'failed') || 'sent';
+    await this.db
+      .update(commands)
+      .set({ status, errorMsg: map.errorMsg || null, sentAt: status === 'sent' ? new Date() : undefined })
+      .where(eq(commands.id, commandId));
+  }
+
+  private async createAndDispatchAlert(
+    device: Device,
+    input: {
+      type: string;
+      severity: 'info' | 'warning' | 'critical';
+      lat: number;
+      lon: number;
+      speedKmh: number;
+      message: string;
+      recordedAt: Date;
+    },
+  ) {
+    const [alert] = await this.db
+      .insert(alerts)
+      .values({
+        deviceId: device.id,
+        userId: device.ownerId,
+        type: input.type,
+        severity: input.severity,
+        lat: input.lat,
+        lon: input.lon,
+        speedKmh: input.speedKmh,
+        message: input.message,
+        recordedAt: input.recordedAt,
+      })
+      .returning();
+    await this.notifications.dispatchAlert(device, alert);
+  }
+}
+
+function fieldsToMap(fields: string[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    map[fields[i]] = fields[i + 1];
+  }
+  return map;
+}
