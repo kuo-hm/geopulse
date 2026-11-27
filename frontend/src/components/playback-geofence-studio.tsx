@@ -230,6 +230,9 @@ export function PlaybackGeofenceStudio() {
     const idx = Math.floor(clamped);
     const frac = clamped - idx;
     const p0 = activePoints[idx] ?? activePoints[0];
+    if (!p0) {
+      return { lng: DEFAULT_LNG, lat: DEFAULT_LAT, speedKmh: 0, time: '--:--' };
+    }
     const p1 = activePoints[Math.min(idx + 1, activePoints.length - 1)] ?? p0;
     return {
       lng: p0.lng + (p1.lng - p0.lng) * frac,
