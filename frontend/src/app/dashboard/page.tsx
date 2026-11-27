@@ -17,15 +17,15 @@ import {
   X,
 } from 'lucide-react';
 import { PulseWaveLogo } from '@/components/brand-logo';
+import { TacticalMapControls } from '@/components/tactical-map-controls';
 import { api } from '@/lib/api';
 import {
   buildTacticalMapStyle,
   CYAN_TRAIL_INNER_LAYER,
   CYAN_TRAIL_OUTER_LAYER,
   FALLBACK_DARK_STYLE,
-  getProcedural3DBlocksGeoJson,
 } from '@/lib/map-style';
-import { useTelemetryStore } from '@/store/use-telemetry-store';
+import { DEFAULT_LAT, DEFAULT_LNG, useTelemetryStore } from '@/store/use-telemetry-store';
 
 export default function DashboardCockpitPage() {
   const {
@@ -52,8 +52,6 @@ export default function DashboardCockpitPage() {
   const [newName, setNewName] = useState('');
   const [commandToast, setCommandToast] = useState<string | null>(null);
 
-  const buildings3dGeoJson = useMemo(() => getProcedural3DBlocksGeoJson(), []);
-
   useEffect(() => {
     let active = true;
     buildTacticalMapStyle({ enable3dBuildings: true }).then((style) => {
@@ -71,25 +69,24 @@ export default function DashboardCockpitPage() {
       .then((list) => {
         if (!Array.isArray(list) || list.length === 0) return;
         list.forEach((d) => {
+          const lat = d.lastLat ?? DEFAULT_LAT;
+          const lon = d.lastLon ?? DEFAULT_LNG;
           addOrUpdateDevice({
             id: d.id,
             name: d.name,
-            model: d.model || 'Baanool GPS-311',
+            model: d.vehicleType || 'Baanool GPS-311',
             imei: d.imei,
-            online: d.online,
+            online: d.status === 'online',
             speedKmh: Math.round(d.lastSpeedKmh ?? 0),
             accOn: Boolean(d.accOn),
-            batteryVolts: d.lastBatteryMv ? Number((d.lastBatteryMv / 1000).toFixed(1)) : 12.8,
-            fuelPct: Math.round(d.fuelLevelPct ?? 74),
-            oilCut: Boolean(d.oilCut),
+            batteryVolts: d.batteryPct ? Number((11.5 + (d.batteryPct / 100) * 1.5).toFixed(1)) : 12.8,
+            fuelPct: Math.round(d.fuelPct ?? 74),
+            oilCut: Boolean(d.immobilized),
             armed: Boolean(d.armed),
-            lat: d.lastLat ?? 37.7746,
-            lng: d.lastLng ?? -122.4184,
+            lat,
+            lng: lon,
             heading: d.lastCourse ?? 38,
-            trail:
-              d.lastLat && d.lastLng
-                ? [[d.lastLng, d.lastLat]]
-                : [[-122.4184, 37.7746]],
+            trail: [[lon, lat]],
           });
         });
       })
@@ -146,24 +143,24 @@ export default function DashboardCockpitPage() {
       const created = await api.bindDevice({
         imei: newImei.trim(),
         name: newName.trim(),
-        model: 'Baanool GPS-311',
+        vehicleType: 'car',
       });
       addOrUpdateDevice({
         id: created.id,
         name: created.name,
-        model: created.model,
+        model: created.vehicleType || 'Baanool GPS-311',
         imei: created.imei,
-        online: created.online,
+        online: created.status === 'online',
         speedKmh: 0,
         accOn: false,
         batteryVolts: 12.6,
         fuelPct: 80,
         oilCut: false,
         armed: false,
-        lat: 37.7749,
-        lng: -122.4194,
+        lat: DEFAULT_LAT,
+        lng: DEFAULT_LNG,
         heading: 0,
-        trail: [[-122.4194, 37.7749]],
+        trail: [[DEFAULT_LNG, DEFAULT_LAT]],
       });
       setActiveDeviceId(created.id);
     } catch {
@@ -180,10 +177,10 @@ export default function DashboardCockpitPage() {
         fuelPct: 85,
         oilCut: false,
         armed: false,
-        lat: 37.7755,
-        lng: -122.4175,
+        lat: DEFAULT_LAT,
+        lng: DEFAULT_LNG,
         heading: 45,
-        trail: [[-122.4175, 37.7755]],
+        trail: [[DEFAULT_LNG, DEFAULT_LAT]],
       });
       setActiveDeviceId(localId);
     }
@@ -207,20 +204,6 @@ export default function DashboardCockpitPage() {
         attributionControl={false}
         style={{ width: '100%', height: '100%' }}
       >
-        {/* Architectural 3D Extruded City Blocks */}
-        <Source id="procedural-3d-blocks" type="geojson" data={buildings3dGeoJson}>
-          <Layer
-            id="procedural-3d-extrusion"
-            type="fill-extrusion"
-            paint={{
-              'fill-extrusion-color': '#161b24',
-              'fill-extrusion-height': ['get', 'height'],
-              'fill-extrusion-base': 0,
-              'fill-extrusion-opacity': 0.88,
-            }}
-          />
-        </Source>
-
         {/* Neon Cyan Glowing Route Trail */}
         <Source id="live-vehicle-trail" type="geojson" data={trailGeoJson}>
           <Layer {...CYAN_TRAIL_OUTER_LAYER} />
@@ -251,6 +234,13 @@ export default function DashboardCockpitPage() {
             </svg>
           </div>
         </Marker>
+
+        <TacticalMapControls
+          targetLng={activeDevice.lng}
+          targetLat={activeDevice.lat}
+          defaultZoom={16.1}
+          className="bottom-4 left-3 sm:bottom-5 sm:left-5"
+        />
       </Map>
 
       {/* Top Translucent Header Bar */}
@@ -356,7 +346,13 @@ export default function DashboardCockpitPage() {
             <button
               key={alert.id}
               type="button"
-              onClick={() => dismissAlert(alert.id)}
+              onClick={() => {
+                const numId = Number(alert.id);
+                if (Number.isInteger(numId) && numId > 0) {
+                  void api.ackAlert(numId).catch(() => {});
+                }
+                dismissAlert(alert.id);
+              }}
               title="Click to acknowledge alert"
               className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-rose-500/40 bg-[#2a1519]/88 px-4 py-2.5 text-left text-xs font-medium text-rose-100 shadow-2xl backdrop-blur-xl transition hover:border-rose-400/70 sm:text-sm"
             >

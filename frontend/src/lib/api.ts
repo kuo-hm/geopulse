@@ -16,16 +16,18 @@ export interface ApiDevice {
   id: number;
   imei: string;
   name: string;
-  model: string;
-  online: boolean;
+  plateNumber?: string | null;
+  vehicleType: 'car' | 'motorcycle' | 'truck' | 'van' | 'asset';
+  status: 'online' | 'offline';
+  motionState?: 'moving' | 'idle' | 'parked';
   lastLat?: number | null;
-  lastLng?: number | null;
+  lastLon?: number | null;
   lastSpeedKmh?: number | null;
   lastCourse?: number | null;
-  lastBatteryMv?: number | null;
-  fuelLevelPct?: number | null;
+  batteryPct?: number | null;
+  fuelPct?: number | null;
   accOn?: boolean | null;
-  oilCut?: boolean | null;
+  immobilized?: boolean | null;
   armed?: boolean | null;
   fuelLPer100Km?: number | null;
   fuelPricePerLiter?: number | null;
@@ -35,13 +37,14 @@ export interface ApiDevice {
 export interface ApiGeofence {
   id: number;
   name: string;
-  type: 'circle' | 'polygon';
+  fenceType: 'circle' | 'polygon';
   centerLat?: number | null;
-  centerLng?: number | null;
+  centerLon?: number | null;
   radiusM?: number | null;
-  polygon?: [number, number][] | null;
+  polygonCoords?: [number, number][] | null;
   alertOnEnter: boolean;
   alertOnExit: boolean;
+  active: boolean;
 }
 
 export interface ApiAlert {
@@ -134,20 +137,34 @@ class ApiClient {
     return this.request<ApiDevice[]>('/devices');
   }
 
-  bindDevice(input: { imei: string; name: string; model?: string; fuelLPer100Km?: number }) {
+  bindDevice(input: {
+    imei: string;
+    name: string;
+    vehicleType?: 'car' | 'motorcycle' | 'truck' | 'van' | 'asset';
+    fuelLPer100Km?: number;
+  }) {
     return this.request<ApiDevice>('/devices', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        imei: input.imei,
+        name: input.name,
+        vehicleType: input.vehicleType ?? 'car',
+        ...(input.fuelLPer100Km !== undefined ? { fuelLPer100Km: input.fuelLPer100Km } : {}),
+      }),
     });
   }
 
   sendCommand(
     deviceId: number,
-    type: 'cut_oil' | 'resume_oil' | 'arm' | 'disarm' | 'locate' | 'clear_alarm',
+    commandType: 'cut_oil' | 'resume_oil' | 'arm' | 'disarm' | 'locate' | 'clear_alarm',
+    params?: Record<string, unknown>,
   ) {
     return this.request<{ id: number; status: string }>(`/devices/${deviceId}/commands`, {
       method: 'POST',
-      body: JSON.stringify({ type }),
+      body: JSON.stringify({
+        commandType,
+        ...(params ? { params } : {}),
+      }),
     });
   }
 
@@ -155,16 +172,25 @@ class ApiClient {
     return this.request<ApiGeofence[]>('/geofences');
   }
 
-  createGeofence(payload: {
-    name: string;
-    type: 'circle' | 'polygon';
-    centerLat?: number;
-    centerLng?: number;
-    radiusM?: number;
-    polygon?: [number, number][];
-    alertOnEnter: boolean;
-    alertOnExit: boolean;
-  }) {
+  createGeofence(
+    payload:
+      | {
+          name: string;
+          fenceType: 'circle';
+          centerLat: number;
+          centerLon: number;
+          radiusM: number;
+          alertOnEnter: boolean;
+          alertOnExit: boolean;
+        }
+      | {
+          name: string;
+          fenceType: 'polygon';
+          polygonCoords: [number, number][];
+          alertOnEnter: boolean;
+          alertOnExit: boolean;
+        },
+  ) {
     return this.request<ApiGeofence>('/geofences', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -185,14 +211,17 @@ class ApiClient {
 
   getPublicShare(token: string) {
     return this.request<{
-      deviceName: string;
-      imei: string;
-      online: boolean;
-      lastLat: number;
-      lastLng: number;
+      name: string;
+      plateNumber?: string | null;
+      vehicleType: string;
+      status: 'online' | 'offline';
+      motionState?: string;
+      lastLat: number | null;
+      lastLon: number | null;
       lastSpeedKmh: number;
-      accOn: boolean;
-      lastSeenAt: string;
+      lastCourse?: number;
+      lastSeenAt: string | null;
+      expiresAt?: string | null;
     }>(`/share/${token}`);
   }
 }

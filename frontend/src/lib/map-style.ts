@@ -1,8 +1,26 @@
-import type {
-  LayerSpecification,
-  LineLayerSpecification,
-  StyleSpecification,
+import maplibregl, {
+  type LayerSpecification,
+  type LineLayerSpecification,
+  type StyleSpecification,
 } from 'maplibre-gl';
+
+const RTL_TEXT_PLUGIN_URL =
+  'https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js';
+
+export function ensureRtlTextPlugin(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (maplibregl.getRTLTextPluginStatus() === 'unavailable') {
+      void maplibregl.setRTLTextPlugin(RTL_TEXT_PLUGIN_URL, false).catch(() => {
+        // Ignore duplicate or offline plugin registration errors
+      });
+    }
+  } catch {
+    // Ignore if plugin was already initialized
+  }
+}
+
+ensureRtlTextPlugin();
 
 export const FALLBACK_DARK_STYLE: StyleSpecification = {
   version: 8,
@@ -18,21 +36,20 @@ export const FALLBACK_DARK_STYLE: StyleSpecification = {
 };
 
 const CARTO_DARK_MATTER_URL =
-  'https://basemaps.cartocdn.com/gl/dark-matter-nolabels-gl-style/style.json';
+  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
 const OPENFREEMAP_DARK_URL = 'https://tiles.openfreemap.org/styles/dark';
 
 /**
  * Fetches and transforms a free vector tile style into GeoPulse's
  * Tactical Telemetry Dark palette (#06080b water, #0b0e12 land, #1c222b roads)
- * and optionally injects 3D extruded city blocks.
+ * with crisp high-contrast labels and optional 3D extruded buildings.
  */
 export async function buildTacticalMapStyle(options: {
   enable3dBuildings?: boolean;
 }): Promise<StyleSpecification> {
-  const urls = options.enable3dBuildings
-    ? [OPENFREEMAP_DARK_URL, CARTO_DARK_MATTER_URL]
-    : [CARTO_DARK_MATTER_URL, OPENFREEMAP_DARK_URL];
+  ensureRtlTextPlugin();
+  const urls = [OPENFREEMAP_DARK_URL, CARTO_DARK_MATTER_URL];
 
   for (const url of urls) {
     try {
@@ -78,6 +95,61 @@ export async function buildTacticalMapStyle(options: {
             },
           } as LayerSpecification;
         }
+        if (layer.type === 'symbol') {
+          const isPlaceLabel =
+            layer.id.includes('place') ||
+            layer.id.includes('city') ||
+            layer.id.includes('town') ||
+            layer.id.includes('village');
+
+          if (isPlaceLabel) {
+            const isMajorPlace =
+              layer.id.includes('city') || layer.id.includes('country');
+            let nextTextSize = layer.layout?.['text-size'];
+            if (layer.id === 'place_city_large') {
+              nextTextSize = 16;
+            } else if (layer.id === 'place_city') {
+              nextTextSize = 14;
+            } else if (layer.id === 'place_town') {
+              nextTextSize = 13;
+            } else if (
+              layer.id === 'place_village' ||
+              layer.id === 'place_suburb' ||
+              layer.id === 'place_other' ||
+              layer.id === 'place_state'
+            ) {
+              nextTextSize = 12;
+            }
+
+            return {
+              ...layer,
+              layout: {
+                ...layer.layout,
+                ...(nextTextSize !== undefined ? { 'text-size': nextTextSize } : {}),
+              },
+              paint: {
+                ...layer.paint,
+                'text-color': isMajorPlace ? '#f8fafc' : '#e2e8f0',
+                'text-halo-color': '#05070a',
+                'text-halo-width': 2.2,
+                'text-halo-blur': 0.5,
+              },
+            } as LayerSpecification;
+          }
+
+          if (layer.id.includes('name') || layer.id.includes('label')) {
+            return {
+              ...layer,
+              paint: {
+                ...layer.paint,
+                'text-color': '#a1a1aa',
+                'text-halo-color': '#05070a',
+                'text-halo-width': 1.6,
+                'text-halo-blur': 0.4,
+              },
+            } as LayerSpecification;
+          }
+        }
         return layer;
       });
 
@@ -86,7 +158,7 @@ export async function buildTacticalMapStyle(options: {
           (k) => style.sources[k]?.type === 'vector',
         );
         if (vectorSourceKey && !transformedLayers.some((l) => l.type === 'fill-extrusion')) {
-          transformedLayers.push({
+          const buildingExtrusionLayer: LayerSpecification = {
             id: 'geopulse-3d-buildings',
             type: 'fill-extrusion',
             source: vectorSourceKey,
@@ -108,7 +180,13 @@ export async function buildTacticalMapStyle(options: {
               ],
               'fill-extrusion-opacity': 0.9,
             },
-          });
+          };
+          const firstSymbolIdx = transformedLayers.findIndex((l) => l.type === 'symbol');
+          if (firstSymbolIdx >= 0) {
+            transformedLayers.splice(firstSymbolIdx, 0, buildingExtrusionLayer);
+          } else {
+            transformedLayers.push(buildingExtrusionLayer);
+          }
         }
       }
 
@@ -122,50 +200,6 @@ export async function buildTacticalMapStyle(options: {
   }
 
   return FALLBACK_DARK_STYLE;
-}
-
-/**
- * Procedural 3D city blocks around downtown San Francisco (used as an instant
- * architectural backdrop layer so 3D extruded blocks always render crisply).
- */
-export function getProcedural3DBlocksGeoJson(): GeoJSON.FeatureCollection {
-  const blocks: GeoJSON.Feature[] = [];
-  const baseLng = -122.4235;
-  const baseLat = 37.7715;
-  const cols = 7;
-  const rows = 6;
-  const stepLng = 0.00145;
-  const stepLat = 0.00112;
-  const padLng = 0.00024;
-  const padLat = 0.00018;
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x0 = baseLng + c * stepLng + padLng;
-      const x1 = baseLng + (c + 1) * stepLng - padLng;
-      const y0 = baseLat + r * stepLat + padLat;
-      const y1 = baseLat + (r + 1) * stepLat - padLat;
-      const height = 16 + ((r * 13 + c * 29) % 42);
-      blocks.push({
-        type: 'Feature',
-        properties: { height },
-        geometry: {
-          type: 'Polygon',
-          coordinates: [
-            [
-              [x0, y0],
-              [x1, y0],
-              [x1, y1],
-              [x0, y1],
-              [x0, y0],
-            ],
-          ],
-        },
-      });
-    }
-  }
-
-  return { type: 'FeatureCollection', features: blocks };
 }
 
 export const CYAN_TRAIL_OUTER_LAYER: Omit<LineLayerSpecification, 'source'> = {

@@ -59,6 +59,9 @@ export interface TripLogRow {
   status: 'Completed' | 'Idle Stop';
 }
 
+export const DEFAULT_LAT = 33.88355171967419;
+export const DEFAULT_LNG = -6.9663264745754025;
+
 const SHOWCASE_VEHICLES: VehicleTelemetry[] = [
   {
     id: 1,
@@ -72,18 +75,18 @@ const SHOWCASE_VEHICLES: VehicleTelemetry[] = [
     fuelPct: 74,
     oilCut: false,
     armed: false,
-    lat: 37.7746,
-    lng: -122.4184,
+    lat: DEFAULT_LAT,
+    lng: DEFAULT_LNG,
     heading: 38,
     trail: [
-      [-122.4234, 37.7712],
-      [-122.4202, 37.7734],
-      [-122.4216, 37.7748],
-      [-122.4197, 37.7762],
-      [-122.4176, 37.7747],
-      [-122.4189, 37.7736],
-      [-122.4184, 37.7746],
-      [-122.4148, 37.7775],
+      [-6.9713, 33.8802],
+      [-6.9681, 33.8824],
+      [-6.9695, 33.8838],
+      [-6.9676, 33.8852],
+      [-6.9655, 33.8837],
+      [-6.9668, 33.8826],
+      [DEFAULT_LNG, DEFAULT_LAT],
+      [-6.9627, 33.8865],
     ],
   },
   {
@@ -98,13 +101,13 @@ const SHOWCASE_VEHICLES: VehicleTelemetry[] = [
     fuelPct: 62,
     oilCut: false,
     armed: true,
-    lat: 37.779,
-    lng: -122.412,
+    lat: 33.888,
+    lng: -6.9599,
     heading: 112,
     trail: [
-      [-122.419, 37.775],
-      [-122.415, 37.777],
-      [-122.412, 37.779],
+      [-6.9669, 33.884],
+      [-6.9629, 33.886],
+      [-6.9599, 33.888],
     ],
   },
   {
@@ -119,24 +122,24 @@ const SHOWCASE_VEHICLES: VehicleTelemetry[] = [
     fuelPct: 48,
     oilCut: false,
     armed: true,
-    lat: 37.768,
-    lng: -122.424,
+    lat: 33.877,
+    lng: -6.9719,
     heading: 0,
-    trail: [[-122.424, 37.768]],
+    trail: [[-6.9719, 33.877]],
   },
 ];
 
 export const SHOWCASE_PLAYBACK_POINTS: PlaybackPoint[] = [
-  { time: '08:00', lng: -122.4285, lat: 37.7712, speedKmh: 8, fuelPct: 82 },
-  { time: '09:00', lng: -122.4245, lat: 37.7745, speedKmh: 62, fuelPct: 79 },
-  { time: '10:00', lng: -122.4215, lat: 37.7728, speedKmh: 84, fuelPct: 75 },
-  { time: '11:00', lng: -122.4188, lat: 37.7765, speedKmh: 76, fuelPct: 70, isStop: true },
-  { time: '12:00', lng: -122.4155, lat: 37.7798, speedKmh: 98, fuelPct: 62 },
-  { time: '13:00', lng: -122.4128, lat: 37.7778, speedKmh: 58, fuelPct: 50, isStop: true },
-  { time: '14:00', lng: -122.4152, lat: 37.7742, speedKmh: 74, fuelPct: 36 },
-  { time: '15:00', lng: -122.4112, lat: 37.7722, speedKmh: 94, fuelPct: 26, isStop: true },
-  { time: '16:00', lng: -122.4085, lat: 37.7748, speedKmh: 68, fuelPct: 19 },
-  { time: '17:00', lng: -122.4072, lat: 37.7762, speedKmh: 42, fuelPct: 16 },
+  { time: '08:00', lng: -6.9764, lat: 33.8802, speedKmh: 8, fuelPct: 82 },
+  { time: '09:00', lng: -6.9724, lat: 33.8835, speedKmh: 62, fuelPct: 79 },
+  { time: '10:00', lng: -6.9694, lat: 33.8818, speedKmh: 84, fuelPct: 75 },
+  { time: '11:00', lng: -6.9667, lat: 33.8855, speedKmh: 76, fuelPct: 70, isStop: true },
+  { time: '12:00', lng: -6.9634, lat: 33.8888, speedKmh: 98, fuelPct: 62 },
+  { time: '13:00', lng: -6.9607, lat: 33.8868, speedKmh: 58, fuelPct: 50, isStop: true },
+  { time: '14:00', lng: -6.9631, lat: 33.8832, speedKmh: 74, fuelPct: 36 },
+  { time: '15:00', lng: -6.9591, lat: 33.8812, speedKmh: 94, fuelPct: 26, isStop: true },
+  { time: '16:00', lng: -6.9564, lat: 33.8838, speedKmh: 68, fuelPct: 19 },
+  { time: '17:00', lng: -6.9551, lat: 33.8852, speedKmh: 42, fuelPct: 16 },
 ];
 
 export const SHOWCASE_GEOFENCES: GeofenceZone[] = [
@@ -146,11 +149,11 @@ export const SHOWCASE_GEOFENCES: GeofenceZone[] = [
     type: 'polygon',
     color: 'emerald',
     coordinates: [
-      [-122.4338, 37.7762],
-      [-122.4282, 37.7794],
-      [-122.4242, 37.7761],
-      [-122.4292, 37.7718],
-      [-122.4332, 37.7736],
+      [-6.9817, 33.8852],
+      [-6.9761, 33.8884],
+      [-6.9721, 33.8851],
+      [-6.9771, 33.8808],
+      [-6.9811, 33.8826],
     ],
     alertOnExit: true,
   },
@@ -159,7 +162,7 @@ export const SHOWCASE_GEOFENCES: GeofenceZone[] = [
     name: 'Home Perimeter',
     type: 'circle',
     color: 'cyan',
-    center: [-122.4068, 37.7736],
+    center: [-6.9547, 33.8826],
     radiusMeters: 340,
     alertOnExit: true,
   },

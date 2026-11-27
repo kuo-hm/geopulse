@@ -31,20 +31,35 @@ export function connectTelemetrySocket(token: string, activeDeviceId: number): S
     (payload: {
       deviceId: number;
       lat: number;
-      lng: number;
+      lon?: number;
+      lng?: number;
       speedKmh: number;
       course?: number;
       accOn?: boolean;
       batteryMv?: number;
-      fuelLevelPct?: number;
+      fuelPct?: number | null;
+      fuelLevelPct?: number | null;
     }) => {
-      useTelemetryStore.getState().applyLivePosition(payload);
+      useTelemetryStore.getState().applyLivePosition({
+        deviceId: payload.deviceId,
+        lat: payload.lat,
+        lng: payload.lon ?? payload.lng ?? 0,
+        speedKmh: payload.speedKmh,
+        course: payload.course,
+        accOn: payload.accOn,
+        batteryMv: payload.batteryMv,
+        fuelLevelPct: payload.fuelPct ?? payload.fuelLevelPct ?? undefined,
+      });
     },
   );
 
-  socket.on('device_status', (payload: { deviceId: number; online: boolean }) => {
-    useTelemetryStore.getState().setDeviceOnline(payload.deviceId, payload.online);
-  });
+  socket.on(
+    'device_status',
+    (payload: { deviceId: number; status?: 'online' | 'offline'; online?: boolean }) => {
+      const isOnline = payload.status ? payload.status === 'online' : Boolean(payload.online);
+      useTelemetryStore.getState().setDeviceOnline(payload.deviceId, isOnline);
+    },
+  );
 
   socket.on(
     'alert',

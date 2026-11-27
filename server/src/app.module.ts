@@ -25,7 +25,9 @@ import { RedisModule } from './redis/redis.module.js';
 @Module({
   imports: [
     ObserveModule.forRoot({
-      enabled: process.env.NODE_ENV === 'production',
+      enabled:
+        process.env.OBSERVE_ENABLED !== 'false' &&
+        Boolean(process.env.OBSERVE_APP_KEY && process.env.OBSERVE_APP_SECRET),
       appKey: process.env.OBSERVE_APP_KEY ?? '',
       appSecret: process.env.OBSERVE_APP_SECRET ?? '',
       serviceId: 'geopulse-api',

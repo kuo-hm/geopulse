@@ -16,9 +16,12 @@ import {
   YAxis,
 } from 'recharts';
 import { RadarLogo } from '@/components/brand-logo';
+import { TacticalMapControls } from '@/components/tactical-map-controls';
 import { api } from '@/lib/api';
 import { buildTacticalMapStyle, FALLBACK_DARK_STYLE } from '@/lib/map-style';
 import {
+  DEFAULT_LAT,
+  DEFAULT_LNG,
   SHOWCASE_PLAYBACK_POINTS,
   useTelemetryStore,
   type GeofenceZone,
@@ -48,10 +51,32 @@ export function PlaybackGeofenceStudio({
     buildTacticalMapStyle({ enable3dBuildings: false }).then((style) => {
       if (active) setMapStyle(style);
     });
+    api
+      .listGeofences()
+      .then((list) => {
+        if (!active || !Array.isArray(list)) return;
+        list.forEach((gf) => {
+          if (geofences.some((existing) => existing.id === String(gf.id))) return;
+          addGeofence({
+            id: String(gf.id),
+            name: gf.name,
+            type: gf.fenceType,
+            color: gf.fenceType === 'polygon' ? 'emerald' : 'cyan',
+            coordinates: gf.polygonCoords ?? undefined,
+            center:
+              gf.centerLon != null && gf.centerLat != null
+                ? [gf.centerLon, gf.centerLat]
+                : undefined,
+            radiusMeters: gf.radiusM ?? undefined,
+            alertOnExit: gf.alertOnExit,
+          });
+        });
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, []);
+  }, [addGeofence, geofences]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -120,7 +145,7 @@ export function PlaybackGeofenceStudio({
         };
       }
       const circleFeature = turf.circle(
-        gf.center ?? [-122.4068, 37.7736],
+        gf.center ?? [-6.9547, 33.8826],
         (gf.radiusMeters ?? 340) / 1000,
         { steps: 64, units: 'kilometers' },
       );
@@ -192,16 +217,25 @@ export function PlaybackGeofenceStudio({
 
     addGeofence(created);
     try {
-      await api.createGeofence({
-        name: created.name,
-        type: created.type,
-        polygon: created.coordinates,
-        centerLng: created.center?.[0],
-        centerLat: created.center?.[1],
-        radiusM: created.radiusMeters,
-        alertOnEnter: true,
-        alertOnExit,
-      });
+      if (created.type === 'polygon' && created.coordinates) {
+        await api.createGeofence({
+          name: created.name,
+          fenceType: 'polygon',
+          polygonCoords: created.coordinates,
+          alertOnEnter: true,
+          alertOnExit,
+        });
+      } else if (created.type === 'circle' && created.center) {
+        await api.createGeofence({
+          name: created.name,
+          fenceType: 'circle',
+          centerLat: created.center[1],
+          centerLon: created.center[0],
+          radiusM: created.radiusMeters ?? 300,
+          alertOnEnter: true,
+          alertOnExit,
+        });
+      }
     } catch {
       // Saved locally in showcase mode
     }
@@ -225,8 +259,8 @@ export function PlaybackGeofenceStudio({
       {/* Full-Viewport 2D Dark Vector Map */}
       <Map
         initialViewState={{
-          longitude: -122.42,
-          latitude: 37.7748,
+          longitude: DEFAULT_LNG,
+          latitude: DEFAULT_LAT,
           zoom: 14.3,
         }}
         mapStyle={mapStyle}
@@ -296,7 +330,7 @@ export function PlaybackGeofenceStudio({
         {geofences.map((gf) => {
           const center =
             gf.type === 'circle'
-              ? gf.center ?? [-122.4068, 37.7736]
+              ? gf.center ?? [-6.9547, 33.8826]
               : turf.centroid(
                   turf.polygon([[...(gf.coordinates ?? []), (gf.coordinates ?? [])[0]]]),
                 ).geometry.coordinates;
@@ -325,6 +359,13 @@ export function PlaybackGeofenceStudio({
             <span className="absolute h-4 w-4 rounded-full border-2 border-white bg-cyan-400 shadow-[0_0_14px_#22d3ee]" />
           </div>
         </Marker>
+
+        <TacticalMapControls
+          targetLng={currentCursor.lng}
+          targetLat={currentCursor.lat}
+          defaultZoom={14.3}
+          className="left-3 top-20 sm:left-5 sm:top-20"
+        />
       </Map>
 
       {/* Top-Left Floating Telemetry Pill */}
