@@ -34,14 +34,19 @@ type DownlinkCommand struct {
 }
 
 type TCPServer struct {
-	addr       string
-	rdb        *redis.Client
-	listener   net.Listener
-	rawLogPath string
+	addr            string
+	rdb             *redis.Client
+	listener        net.Listener
+	rawLogPath      string
+	defaultInterval string
 
 	mu       sync.RWMutex
 	sessions map[string]net.Conn
 	rawLogMu sync.Mutex
+}
+
+func (s *TCPServer) SetDefaultInterval(interval string) {
+	s.defaultInterval = strings.TrimSpace(interval)
 }
 
 func NewTCPServer(addr string, rdb *redis.Client, rawLogPath ...string) *TCPServer {
@@ -101,6 +106,9 @@ func (s *TCPServer) handleConn(ctx context.Context, conn net.Conn) {
 		_ = conn.SetReadDeadline(time.Now().Add(10 * time.Minute))
 		chunk, err := readCobanFrame(reader)
 		if err != nil {
+			if chunk != "" {
+				s.logRawPacket(conn.RemoteAddr().String(), chunk, nil, err)
+			}
 			if err != io.EOF && ctx.Err() == nil {
 				log.Printf("read error (%s): %v", currentIMEI, err)
 			}
@@ -118,12 +126,23 @@ func (s *TCPServer) handleConn(ctx context.Context, conn net.Conn) {
 			currentIMEI = frame.IMEI
 			s.register(currentIMEI, conn)
 			s.publishStatus(ctx, currentIMEI, "online")
+			log.Printf("device online (%s) from %s", currentIMEI, conn.RemoteAddr().String())
 		}
 
 		if frame.Reply != "" {
 			if _, werr := conn.Write([]byte(frame.Reply)); werr != nil {
 				log.Printf("write reply error (%s): %v", currentIMEI, werr)
 				return
+			}
+		}
+
+		if frame.Type == coban.FrameTypeLogin && s.defaultInterval != "" {
+			if cmd, cerr := coban.BuildCommand(frame.IMEI, "set_interval", map[string]any{"interval": s.defaultInterval}); cerr == nil {
+				if _, werr := conn.Write([]byte(cmd)); werr != nil {
+					log.Printf("write auto-interval error (%s): %v", currentIMEI, werr)
+					return
+				}
+				log.Printf("sent auto-interval (%s): %s", currentIMEI, cmd)
 			}
 		}
 
@@ -149,7 +168,7 @@ func readCobanFrame(r *bufio.Reader) (string, error) {
 			if sb.Len() > 0 && err == io.EOF {
 				return sb.String(), nil
 			}
-			return "", err
+			return sb.String(), err
 		}
 		if b == ';' || b == '\n' {
 			s := strings.TrimSpace(sb.String())

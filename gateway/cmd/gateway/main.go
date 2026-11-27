@@ -72,9 +72,20 @@ func main() {
 		rawLogPath = ""
 	}
 
+	defaultInterval := strings.TrimSpace(os.Getenv("COBAN_DEFAULT_INTERVAL"))
+	if defaultInterval == "" {
+		defaultInterval = "30s"
+	} else if strings.EqualFold(defaultInterval, "off") || strings.EqualFold(defaultInterval, "none") {
+		defaultInterval = ""
+	}
+
 	srv := server.NewTCPServer(":"+tcpPort, rdb, rawLogPath)
+	srv.SetDefaultInterval(defaultInterval)
 	if rawLogPath != "" {
 		log.Printf("Raw GPS packet logging enabled -> %s", rawLogPath)
+	}
+	if defaultInterval != "" {
+		log.Printf("Coban auto-interval on login enabled -> %s", defaultInterval)
 	}
 	if err := srv.Start(ctx); err != nil {
 		log.Fatalf("gateway error: %v", err)

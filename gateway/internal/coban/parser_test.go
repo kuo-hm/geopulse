@@ -54,6 +54,17 @@ func TestParseTelemetryAndAlarms(t *testing.T) {
 	}
 }
 
+func TestParseStatusFrame(t *testing.T) {
+	raw := "imei:869220042217707,status,1,120,7200,1,90,0.00,1,0,1,0,1,1,1,0,123456,120,15,0,2,0;"
+	f, err := ParseFrame(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if f.Type != FrameTypeStatus || f.IMEI != "869220042217707" || f.Reply != "ON" || f.Alarm != "" {
+		t.Fatalf("unexpected status frame: %+v", f)
+	}
+}
+
 func TestBuildCommands(t *testing.T) {
 	cmd, err := BuildCommand("123456789012345", "cut_oil", nil)
 	if err != nil || cmd != "**,imei:123456789012345,J;" {

@@ -13,6 +13,7 @@ type FrameType string
 const (
 	FrameTypeLogin     FrameType = "login"
 	FrameTypeHeartbeat FrameType = "heartbeat"
+	FrameTypeStatus    FrameType = "status"
 	FrameTypeTelemetry FrameType = "telemetry"
 )
 
@@ -88,6 +89,16 @@ func ParseFrame(raw string) (*ParsedFrame, error) {
 		}
 
 		keyword := strings.ToLower(strings.TrimSpace(parts[1]))
+		if keyword == "status" {
+			return &ParsedFrame{
+				Type:       FrameTypeStatus,
+				IMEI:       imei,
+				Reply:      "ON",
+				Keyword:    keyword,
+				RecordedAt: time.Now().UTC(),
+				RawPayload: cleaned,
+			}, nil
+		}
 		alarm, cmdAck := mapKeyword(keyword)
 
 		frame := &ParsedFrame{

@@ -50,6 +50,7 @@ services:
     environment:
       TCP_PORT: ${TCP_PORT:-5001}
       REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD}@redis:6379/0}
+      COBAN_DEFAULT_INTERVAL: ${COBAN_DEFAULT_INTERVAL:-30s}
     ports:
       - "${TCP_PORT:-5001}:5001"
     depends_on:
