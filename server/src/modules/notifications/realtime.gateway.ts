@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { JwtVerifier } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import { ConfigService } from '@nestjs/config';
 import {
   OnGatewayConnection,
@@ -63,6 +64,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.logger.debug('WS client disconnected', { id: client.id });
   }
 
+  @Can.Anyone()
   @SubscribeMessage('subscribe_device')
   async handleSubscribeDevice(client: Socket, deviceId: number) {
     if (Number.isInteger(deviceId) && deviceId > 0) {
