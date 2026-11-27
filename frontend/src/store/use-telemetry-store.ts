@@ -28,6 +28,7 @@ export interface GeofenceZone {
   coordinates?: [number, number][];
   center?: [number, number];
   radiusMeters?: number;
+  alertOnEnter?: boolean;
   alertOnExit: boolean;
 }
 
@@ -44,6 +45,16 @@ export interface PlaybackPoint {
   speedKmh: number;
   fuelPct: number;
   isStop?: boolean;
+}
+
+export interface PlaybackSession {
+  id: string;
+  label: string;
+  startAt: string;
+  endAt: string;
+  distanceKm: number;
+  fuelConsumedL: number;
+  points: PlaybackPoint[];
 }
 
 export interface TripLogRow {
@@ -140,6 +151,65 @@ export const SHOWCASE_PLAYBACK_POINTS: PlaybackPoint[] = [
   { time: '15:00', lng: -6.9591, lat: 33.8812, speedKmh: 94, fuelPct: 26, isStop: true },
   { time: '16:00', lng: -6.9564, lat: 33.8838, speedKmh: 68, fuelPct: 19 },
   { time: '17:00', lng: -6.9551, lat: 33.8852, speedKmh: 42, fuelPct: 16 },
+];
+
+export const SHOWCASE_PLAYBACK_SESSIONS: PlaybackSession[] = [
+  {
+    id: 'pb-1',
+    label: 'Depot North → Port Terminal B',
+    startAt: '2026-11-27T08:00:00Z',
+    endAt: '2026-11-27T17:00:00Z',
+    distanceKm: 84.2,
+    fuelConsumedL: 6.4,
+    points: SHOWCASE_PLAYBACK_POINTS,
+  },
+  {
+    id: 'pb-2',
+    label: 'Port Terminal B → Logistics Hub East',
+    startAt: '2026-11-26T09:45:00Z',
+    endAt: '2026-11-26T11:52:00Z',
+    distanceKm: 142.6,
+    fuelConsumedL: 11.1,
+    points: [
+      { time: '09:45', lng: -6.9551, lat: 33.8852, speedKmh: 18, fuelPct: 78 },
+      { time: '10:05', lng: -6.9588, lat: 33.8879, speedKmh: 74, fuelPct: 75 },
+      { time: '10:25', lng: -6.9635, lat: 33.8898, speedKmh: 96, fuelPct: 71 },
+      { time: '10:45', lng: -6.9682, lat: 33.8874, speedKmh: 88, fuelPct: 67, isStop: true },
+      { time: '11:05', lng: -6.9721, lat: 33.8842, speedKmh: 108, fuelPct: 62 },
+      { time: '11:30', lng: -6.9756, lat: 33.8819, speedKmh: 64, fuelPct: 58 },
+      { time: '11:52', lng: -6.9781, lat: 33.8804, speedKmh: 12, fuelPct: 55, isStop: true },
+    ],
+  },
+  {
+    id: 'pb-3',
+    label: 'Logistics Hub East → Central Yard',
+    startAt: '2026-11-25T13:15:00Z',
+    endAt: '2026-11-25T14:38:00Z',
+    distanceKm: 68.5,
+    fuelConsumedL: 5.3,
+    points: [
+      { time: '13:15', lng: -6.9781, lat: 33.8804, speedKmh: 14, fuelPct: 55 },
+      { time: '13:30', lng: -6.9742, lat: 33.8828, speedKmh: 56, fuelPct: 53 },
+      { time: '13:50', lng: -6.9701, lat: 33.8846, speedKmh: 82, fuelPct: 50, isStop: true },
+      { time: '14:15', lng: -6.9659, lat: 33.8834, speedKmh: 71, fuelPct: 47 },
+      { time: '14:38', lng: -6.9627, lat: 33.8865, speedKmh: 16, fuelPct: 45 },
+    ],
+  },
+  {
+    id: 'pb-4',
+    label: 'Central Yard → Airport Cargo Ring',
+    startAt: '2026-11-24T06:20:00Z',
+    endAt: '2026-11-24T07:55:00Z',
+    distanceKm: 51.8,
+    fuelConsumedL: 4.1,
+    points: [
+      { time: '06:20', lng: -6.9627, lat: 33.8865, speedKmh: 10, fuelPct: 90 },
+      { time: '06:40', lng: -6.9602, lat: 33.8841, speedKmh: 65, fuelPct: 88 },
+      { time: '07:05', lng: -6.9648, lat: 33.8811, speedKmh: 91, fuelPct: 85 },
+      { time: '07:30', lng: -6.9698, lat: 33.8816, speedKmh: 54, fuelPct: 83, isStop: true },
+      { time: '07:55', lng: -6.9735, lat: 33.8839, speedKmh: 15, fuelPct: 81 },
+    ],
+  },
 ];
 
 export const SHOWCASE_GEOFENCES: GeofenceZone[] = [
@@ -261,6 +331,8 @@ interface TelemetryState {
   pushAlert: (alert: LiveAlertItem) => void;
   dismissAlert: (id: string) => void;
   addGeofence: (gf: GeofenceZone) => void;
+  updateGeofence: (id: string, patch: Partial<GeofenceZone>) => void;
+  removeGeofence: (id: string) => void;
 }
 
 export const useTelemetryStore = create<TelemetryState>((set) => ({
@@ -356,5 +428,15 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   addGeofence: (gf) =>
     set((state) => ({
       geofences: [...state.geofences, gf],
+    })),
+
+  updateGeofence: (id, patch) =>
+    set((state) => ({
+      geofences: state.geofences.map((gf) => (gf.id === id ? { ...gf, ...patch } : gf)),
+    })),
+
+  removeGeofence: (id) =>
+    set((state) => ({
+      geofences: state.geofences.filter((gf) => gf.id !== id),
     })),
 }));

@@ -2,6 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import nodemailer, { type Transporter } from 'nodemailer';
 import type { EnvConfig } from '../config/env.schema.js';
+import {
+  LOGO_ATTACHMENT,
+  renderAlertEmailHtml,
+  renderPasswordResetEmailHtml,
+  renderShareInviteEmailHtml,
+  renderTestEmailHtml,
+  renderVerificationEmailHtml,
+} from './mail.templates.js';
 
 @Injectable()
 export class MailService {
@@ -31,7 +39,7 @@ export class MailService {
     await this.safeSend({
       to,
       subject: 'Verify your GeoPulse account',
-      html: `<p>Hi ${escapeHtml(name)},</p><p>Verify your email using token: <b>${escapeHtml(token)}</b></p><p>Or open: <a href="${verifyUrl}">${verifyUrl}</a></p>`,
+      html: renderVerificationEmailHtml(name, token, verifyUrl),
     });
   }
 
@@ -39,7 +47,7 @@ export class MailService {
     await this.safeSend({
       to,
       subject: 'Reset your GeoPulse password',
-      html: `<p>Hi ${escapeHtml(name)},</p><p>Your password reset token is: <b>${escapeHtml(token)}</b></p><p>It expires in 1 hour.</p>`,
+      html: renderPasswordResetEmailHtml(name, token),
     });
   }
 
@@ -52,12 +60,10 @@ export class MailService {
     lat?: number | null,
     lon?: number | null,
   ): Promise<void> {
-    const mapLink =
-      lat != null && lon != null ? `<p><a href="https://maps.google.com/?q=${lat},${lon}">View on Map</a></p>` : '';
     await this.safeSend({
       to,
       subject: `[GeoPulse Alert] ${alertType.toUpperCase()} — ${deviceName}`,
-      html: `<p><b>Device:</b> ${escapeHtml(deviceName)} (${escapeHtml(imei)})</p><p><b>Alert:</b> ${escapeHtml(message)}</p>${mapLink}`,
+      html: renderAlertEmailHtml(deviceName, imei, alertType, message, lat, lon),
     });
   }
 
@@ -65,23 +71,23 @@ export class MailService {
     await this.safeSend({
       to,
       subject: `Live GPS tracking shared with you: ${deviceName}`,
-      html: `<p>You have been granted live tracking access to <b>${escapeHtml(deviceName)}</b>.</p><p><a href="${shareUrl}">${shareUrl}</a></p>`,
+      html: renderShareInviteEmailHtml(deviceName, shareUrl),
     });
   }
 
   async sendTestEmail(to: string, subject: string, body: string): Promise<void> {
-    await this.safeSend({ to, subject, html: `<p>${escapeHtml(body)}</p>` });
+    await this.safeSend({ to, subject, html: renderTestEmailHtml(subject, body) });
   }
 
   private async safeSend(opts: { to: string; subject: string; html: string }): Promise<void> {
     try {
-      await this.transporter.sendMail({ from: this.from, ...opts });
+      await this.transporter.sendMail({
+        from: this.from,
+        attachments: [LOGO_ATTACHMENT],
+        ...opts,
+      });
     } catch (err) {
       this.logger.warn('Failed to send email', { to: opts.to, subject: opts.subject, error: String(err) });
     }
   }
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }

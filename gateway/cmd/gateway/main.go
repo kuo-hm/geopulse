@@ -65,7 +65,17 @@ func main() {
 		log.Printf("warning: initial redis ping failed (will retry on stream ops): %v", err)
 	}
 
-	srv := server.NewTCPServer(":"+tcpPort, rdb)
+	rawLogPath := os.Getenv("RAW_GPS_LOG_FILE")
+	if rawLogPath == "" {
+		rawLogPath = "logs/raw-gps.jsonl"
+	} else if strings.EqualFold(rawLogPath, "off") || strings.EqualFold(rawLogPath, "none") {
+		rawLogPath = ""
+	}
+
+	srv := server.NewTCPServer(":"+tcpPort, rdb, rawLogPath)
+	if rawLogPath != "" {
+		log.Printf("Raw GPS packet logging enabled -> %s", rawLogPath)
+	}
 	if err := srv.Start(ctx); err != nil {
 		log.Fatalf("gateway error: %v", err)
 	}

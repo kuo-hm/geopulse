@@ -1,5 +1,5 @@
-import { PlaybackGeofenceStudio } from '@/components/playback-geofence-studio';
+import { GeofenceStudioView } from '@/components/geofence-studio-view';
 
 export default function GeofencesPage() {
-  return <PlaybackGeofenceStudio defaultDrawMode="polygon" />;
+  return <GeofenceStudioView />;
 }

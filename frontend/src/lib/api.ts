@@ -57,6 +57,34 @@ export interface ApiAlert {
   createdAt: string;
 }
 
+export interface ApiTripSegment {
+  startTime: string;
+  endTime: string;
+  startLat: number;
+  startLon: number;
+  endLat: number;
+  endLon: number;
+  durationMin: number;
+  distanceKm: number;
+  maxSpeedKmh: number;
+  avgSpeedKmh: number;
+  estimatedFuelL: number;
+  estimatedFuelCost: number;
+  pointCount: number;
+}
+
+export interface ApiPosition {
+  id: number;
+  deviceId: number;
+  lat: number;
+  lon: number;
+  speedKmh: number;
+  course: number;
+  fuelLevelPct?: number | null;
+  accOn?: boolean | null;
+  recordedAt: string;
+}
+
 class ApiClient {
   private getToken(): string | null {
     if (typeof window === 'undefined') return null;
@@ -197,6 +225,31 @@ class ApiClient {
     });
   }
 
+  updateGeofence(
+    id: number,
+    payload: {
+      name?: string;
+      centerLat?: number;
+      centerLon?: number;
+      radiusM?: number;
+      polygonCoords?: [number, number][];
+      alertOnEnter?: boolean;
+      alertOnExit?: boolean;
+      active?: boolean;
+    },
+  ) {
+    return this.request<ApiGeofence>(`/geofences/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteGeofence(id: number) {
+    return this.request<void>(`/geofences/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
   listAlerts() {
     return this.request<{ items: ApiAlert[] }>('/alerts?unacknowledgedOnly=true');
   }
@@ -207,6 +260,30 @@ class ApiClient {
 
   getSummaryCsvUrl(deviceId: number, from: string, to: string) {
     return `${API_BASE}/devices/${deviceId}/reports/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&format=csv`;
+  }
+
+  getTrips(deviceId: number, from: string, to: string) {
+    return this.request<{
+      deviceId: number;
+      from: string;
+      to: string;
+      tripCount: number;
+      trips: ApiTripSegment[];
+    }>(
+      `/devices/${deviceId}/trips?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    );
+  }
+
+  getPositions(deviceId: number, from: string, to: string, limit = 1000, after?: number) {
+    const qs = new URLSearchParams({
+      from,
+      to,
+      limit: String(limit),
+      ...(after !== undefined ? { after: String(after) } : {}),
+    });
+    return this.request<{ items: ApiPosition[]; nextCursor: number | null }>(
+      `/devices/${deviceId}/positions?${qs.toString()}`,
+    );
   }
 
   getPublicShare(token: string) {

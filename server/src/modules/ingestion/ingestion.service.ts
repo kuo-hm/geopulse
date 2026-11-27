@@ -2,6 +2,8 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
+import { appendFile, mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import type { Database } from '../../db/database.js';
 import { alerts, commands, devices, positions, type Device } from '../../db/schema.js';
 import { RedisService } from '../../redis/redis.service.js';
@@ -146,7 +148,18 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
   async handleTelemetry(data: TelemetryPayload) {
     const [device] = await this.db.select().from(devices).where(eq(devices.imei, data.imei));
     if (!device) {
-      this.logger.debug('Ignoring telemetry for unregistered IMEI', { imei: data.imei });
+      this.logger.warn('Received telemetry for unregistered IMEI; writing to raw log', { imei: data.imei });
+      const logPath = process.env.UNREGISTERED_GPS_LOG_FILE || 'logs/unregistered-gps.jsonl';
+      try {
+        await mkdir(dirname(logPath), { recursive: true });
+        await appendFile(
+          logPath,
+          `${JSON.stringify({ ts: new Date().toISOString(), ...data })}\n`,
+          'utf8',
+        );
+      } catch (err) {
+        this.logger.warn('Failed writing unregistered GPS log', { error: String(err) });
+      }
       return;
     }
 

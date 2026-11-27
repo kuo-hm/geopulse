@@ -48,9 +48,13 @@ export class GeofencesService {
 
   async update(id: number, input: UpdateGeofenceInput) {
     const user = this.authContext.requireUser();
+    const patch = {
+      ...input,
+      ...(input.polygonCoords ? { polygonCoords: closeRing(input.polygonCoords) } : {}),
+    };
     const [updated] = await this.db
       .update(geofences)
-      .set(input)
+      .set(patch)
       .where(and(eq(geofences.id, id), eq(geofences.userId, user.id)))
       .returning();
     if (!updated) throw new NotFoundException('Geofence not found');

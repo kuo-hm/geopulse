@@ -2,10 +2,18 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import Map, { Layer, Marker, Source, type MapLayerMouseEvent } from 'react-map-gl/maplibre';
+import Map, { Layer, Marker, Source } from 'react-map-gl/maplibre';
 import type { StyleSpecification } from 'maplibre-gl';
-import * as turf from '@turf/turf';
-import { Bell, Circle as CircleIcon, Pause, Pentagon, Play, Save, X } from 'lucide-react';
+import {
+  ChevronRight,
+  Clock,
+  Fuel,
+  ListFilter,
+  Pause,
+  Play,
+  Route,
+  X,
+} from 'lucide-react';
 import {
   Area,
   ComposedChart,
@@ -15,101 +23,239 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { RadarLogo } from '@/components/brand-logo';
+import { GeoPulseLogo } from '@/components/brand-logo';
 import { TacticalMapControls } from '@/components/tactical-map-controls';
-import { api } from '@/lib/api';
+import { api, type ApiPosition, type ApiTripSegment } from '@/lib/api';
 import { buildTacticalMapStyle, FALLBACK_DARK_STYLE } from '@/lib/map-style';
 import {
   DEFAULT_LAT,
   DEFAULT_LNG,
   SHOWCASE_PLAYBACK_POINTS,
+  SHOWCASE_PLAYBACK_SESSIONS,
   useTelemetryStore,
-  type GeofenceZone,
+  type PlaybackPoint,
+  type PlaybackSession,
 } from '@/store/use-telemetry-store';
 
-export function PlaybackGeofenceStudio({
-  defaultDrawMode = null,
-}: {
-  defaultDrawMode?: 'polygon' | 'circle' | null;
-}) {
-  const { geofences, addGeofence } = useTelemetryStore();
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+function formatShortTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '--:--';
+  return d.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+function mapPositionsToPoints(items: ApiPosition[]): PlaybackPoint[] {
+  return items.map((p, idx) => ({
+    time: formatShortTime(p.recordedAt),
+    lng: p.lon,
+    lat: p.lat,
+    speedKmh: Math.round(p.speedKmh),
+    fuelPct: p.fuelLevelPct ?? 0,
+    isStop: p.speedKmh === 0 && idx > 0 && idx < items.length - 1,
+  }));
+}
+
+function mapTripToSession(trip: ApiTripSegment, idx: number): PlaybackSession {
+  return {
+    id: `trip-${idx}-${trip.startTime}`,
+    label: `Trip #${idx + 1}`,
+    startAt: trip.startTime,
+    endAt: trip.endTime,
+    distanceKm: trip.distanceKm,
+    fuelConsumedL: trip.estimatedFuelL,
+    points: [
+      {
+        time: formatShortTime(trip.startTime),
+        lng: trip.startLon,
+        lat: trip.startLat,
+        speedKmh: Math.round(trip.avgSpeedKmh),
+        fuelPct: 0,
+      },
+      {
+        time: formatShortTime(trip.endTime),
+        lng: trip.endLon,
+        lat: trip.endLat,
+        speedKmh: Math.round(trip.avgSpeedKmh),
+        fuelPct: 0,
+      },
+    ],
+  };
+}
+
+export function PlaybackGeofenceStudio() {
+  const { devices, activeDeviceId, setActiveDeviceId } = useTelemetryStore();
+  const activeDevice = devices.find((d) => d.id === activeDeviceId) ?? devices[0];
 
   const [mapStyle, setMapStyle] = useState<StyleSpecification>(FALLBACK_DARK_STYLE);
-  const [studioOpen, setStudioOpen] = useState(true);
-  const [drawMode, setDrawMode] = useState<'polygon' | 'circle' | null>(defaultDrawMode);
-  const [draftPolygonPts, setDraftPolygonPts] = useState<[number, number][]>([]);
-  const [draftCircleCenter, setDraftCircleCenter] = useState<[number, number] | null>(null);
-  const [alertOnExit, setAlertOnExit] = useState(true);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<PlaybackSession[]>(SHOWCASE_PLAYBACK_SESSIONS);
+  const [selectedSessionId, setSelectedSessionId] = useState<string>(
+    SHOWCASE_PLAYBACK_SESSIONS[0].id,
+  );
+  const [livePointsById, setLivePointsById] = useState<Record<string, PlaybackPoint[]>>({});
+  const [isLiveSource, setIsLiveSource] = useState(false);
+  const [loadingList, setLoadingList] = useState(false);
+  const [loadingRoute, setLoadingRoute] = useState(false);
+  const [listOpen, setListOpen] = useState(true);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [speedMult, setSpeedMult] = useState<1 | 2 | 5 | 10>(2);
-  const [progressIdx, setProgressIdx] = useState(7.2); // 14:32 / 17:00
+  const [progressIdx, setProgressIdx] = useState(0);
 
   useEffect(() => {
     let active = true;
     buildTacticalMapStyle({ enable3dBuildings: false }).then((style) => {
       if (active) setMapStyle(style);
     });
-    api
-      .listGeofences()
-      .then((list) => {
-        if (!active || !Array.isArray(list)) return;
-        list.forEach((gf) => {
-          if (geofences.some((existing) => existing.id === String(gf.id))) return;
-          addGeofence({
-            id: String(gf.id),
-            name: gf.name,
-            type: gf.fenceType,
-            color: gf.fenceType === 'polygon' ? 'emerald' : 'cyan',
-            coordinates: gf.polygonCoords ?? undefined,
-            center:
-              gf.centerLon != null && gf.centerLat != null
-                ? [gf.centerLon, gf.centerLat]
-                : undefined,
-            radiusMeters: gf.radiusM ?? undefined,
-            alertOnExit: gf.alertOnExit,
-          });
-        });
-      })
-      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [addGeofence, geofences]);
+  }, []);
+
+  // Load playback sessions for the active device (API with showcase fallback)
+  useEffect(() => {
+    if (!activeDevice) return;
+    const token =
+      typeof window !== 'undefined' ? localStorage.getItem('geopulse_access_token') : null;
+    if (!token) {
+      setSessions(SHOWCASE_PLAYBACK_SESSIONS);
+      setSelectedSessionId(SHOWCASE_PLAYBACK_SESSIONS[0].id);
+      setIsLiveSource(false);
+      setProgressIdx(0);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingList(true);
+    const to = new Date().toISOString();
+    const from = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+
+    api
+      .getTrips(activeDevice.id, from, to)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.trips.length > 0) {
+          const mapped = res.trips.map(mapTripToSession);
+          setSessions(mapped);
+          setSelectedSessionId(mapped[0].id);
+          setIsLiveSource(true);
+          setProgressIdx(0);
+        } else {
+          setSessions(SHOWCASE_PLAYBACK_SESSIONS);
+          setSelectedSessionId(SHOWCASE_PLAYBACK_SESSIONS[0].id);
+          setIsLiveSource(false);
+          setProgressIdx(0);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSessions(SHOWCASE_PLAYBACK_SESSIONS);
+        setSelectedSessionId(SHOWCASE_PLAYBACK_SESSIONS[0].id);
+        setIsLiveSource(false);
+        setProgressIdx(0);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingList(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDevice]);
+
+  const selectedSession = useMemo(
+    () => sessions.find((s) => s.id === selectedSessionId) ?? sessions[0] ?? SHOWCASE_PLAYBACK_SESSIONS[0],
+    [sessions, selectedSessionId],
+  );
+
+  // Fetch detailed positions when a live trip is selected
+  useEffect(() => {
+    if (!isLiveSource || !activeDevice || !selectedSession) return;
+    if (livePointsById[selectedSession.id]) return;
+
+    let cancelled = false;
+    setLoadingRoute(true);
+    api
+      .getPositions(activeDevice.id, selectedSession.startAt, selectedSession.endAt, 1000)
+      .then((res) => {
+        if (cancelled) return;
+        const pts = mapPositionsToPoints(res.items);
+        if (pts.length >= 2) {
+          setLivePointsById((prev) => ({ ...prev, [selectedSession.id]: pts }));
+        }
+      })
+      .catch(() => {
+        // Keep trip endpoint fallback points
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRoute(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLiveSource, activeDevice, selectedSession, livePointsById]);
+
+  const activePoints = useMemo(() => {
+    const pts = livePointsById[selectedSession.id] ?? selectedSession.points;
+    return pts.length > 0 ? pts : SHOWCASE_PLAYBACK_POINTS;
+  }, [livePointsById, selectedSession]);
+
+  const maxIdx = Math.max(activePoints.length - 1, 1);
 
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isPlaying || activePoints.length < 2) return;
     const interval = setInterval(() => {
       setProgressIdx((prev) => {
         const next = prev + 0.06 * speedMult;
-        return next >= SHOWCASE_PLAYBACK_POINTS.length - 1 ? 0 : next;
+        return next >= activePoints.length - 1 ? 0 : next;
       });
     }, 100);
     return () => clearInterval(interval);
-  }, [isPlaying, speedMult]);
+  }, [isPlaying, speedMult, activePoints.length]);
+
+  const handleSelectSession = (session: PlaybackSession) => {
+    setSelectedSessionId(session.id);
+    setProgressIdx(0);
+    setIsPlaying(false);
+  };
 
   // Interpolated vehicle position along route
   const currentCursor = useMemo(() => {
-    const idx = Math.floor(progressIdx);
-    const frac = progressIdx - idx;
-    const p0 = SHOWCASE_PLAYBACK_POINTS[idx] ?? SHOWCASE_PLAYBACK_POINTS[0];
-    const p1 =
-      SHOWCASE_PLAYBACK_POINTS[Math.min(idx + 1, SHOWCASE_PLAYBACK_POINTS.length - 1)] ?? p0;
+    const clamped = Math.min(Math.max(progressIdx, 0), activePoints.length - 1);
+    const idx = Math.floor(clamped);
+    const frac = clamped - idx;
+    const p0 = activePoints[idx] ?? activePoints[0];
+    const p1 = activePoints[Math.min(idx + 1, activePoints.length - 1)] ?? p0;
     return {
       lng: p0.lng + (p1.lng - p0.lng) * frac,
       lat: p0.lat + (p1.lat - p0.lat) * frac,
       speedKmh: Math.round(p0.speedKmh + (p1.speedKmh - p0.speedKmh) * frac),
       time: p0.time,
     };
-  }, [progressIdx]);
+  }, [progressIdx, activePoints]);
 
   // Speed-gradient segmented route GeoJSON
   const routeSegmentsGeoJson: GeoJSON.FeatureCollection = useMemo(() => {
     const features: GeoJSON.Feature[] = [];
-    for (let i = 0; i < SHOWCASE_PLAYBACK_POINTS.length - 1; i++) {
-      const a = SHOWCASE_PLAYBACK_POINTS[i];
-      const b = SHOWCASE_PLAYBACK_POINTS[i + 1];
+    for (let i = 0; i < activePoints.length - 1; i++) {
+      const a = activePoints[i];
+      const b = activePoints[i + 1];
       const avgSpeed = (a.speedKmh + b.speedKmh) / 2;
       const color =
         avgSpeed > 85 ? '#f59e0b' : avgSpeed > 65 ? '#22d3ee' : '#10b981';
@@ -126,170 +272,38 @@ export function PlaybackGeofenceStudio({
       });
     }
     return { type: 'FeatureCollection', features };
-  }, []);
-
-  // Geofences GeoJSON (polygons + Turf-generated circles)
-  const geofencesGeoJson: GeoJSON.FeatureCollection = useMemo(() => {
-    const features: GeoJSON.Feature[] = geofences.map((gf) => {
-      if (gf.type === 'polygon' && gf.coordinates && gf.coordinates.length >= 3) {
-        return {
-          type: 'Feature',
-          properties: {
-            fillColor: gf.color === 'emerald' ? '#10b981' : '#22d3ee',
-            strokeColor: gf.color === 'emerald' ? '#34d399' : '#67e8f9',
-          },
-          geometry: {
-            type: 'Polygon',
-            coordinates: [[...gf.coordinates, gf.coordinates[0]]],
-          },
-        };
-      }
-      const circleFeature = turf.circle(
-        gf.center ?? [-6.9547, 33.8826],
-        (gf.radiusMeters ?? 340) / 1000,
-        { steps: 64, units: 'kilometers' },
-      );
-      circleFeature.properties = {
-        fillColor: gf.color === 'emerald' ? '#10b981' : '#22d3ee',
-        strokeColor: gf.color === 'emerald' ? '#34d399' : '#67e8f9',
-      };
-      return circleFeature;
-    });
-
-    if (draftPolygonPts.length >= 3) {
-      features.push({
-        type: 'Feature',
-        properties: { fillColor: '#10b981', strokeColor: '#34d399' },
-        geometry: {
-          type: 'Polygon',
-          coordinates: [[...draftPolygonPts, draftPolygonPts[0]]],
-        },
-      });
-    }
-
-    if (draftCircleCenter) {
-      const c = turf.circle(draftCircleCenter, 0.3, { steps: 48, units: 'kilometers' });
-      c.properties = { fillColor: '#22d3ee', strokeColor: '#67e8f9' };
-      features.push(c);
-    }
-
-    return { type: 'FeatureCollection', features };
-  }, [geofences, draftPolygonPts, draftCircleCenter]);
-
-  const handleMapClick = (e: MapLayerMouseEvent) => {
-    if (!drawMode) return;
-    const pt: [number, number] = [e.lngLat.lng, e.lngLat.lat];
-    if (drawMode === 'polygon') {
-      setDraftPolygonPts((prev) => [...prev, pt]);
-    } else if (drawMode === 'circle') {
-      setDraftCircleCenter(pt);
-    }
-  };
-
-  const handleSaveGeofence = async () => {
-    let created: GeofenceZone | null = null;
-    if (drawMode === 'polygon' && draftPolygonPts.length >= 3) {
-      created = {
-        id: `gf-${Date.now()}`,
-        name: `Zone ${geofences.length + 1}`,
-        type: 'polygon',
-        color: 'emerald',
-        coordinates: draftPolygonPts,
-        alertOnExit,
-      };
-    } else if (drawMode === 'circle' && draftCircleCenter) {
-      created = {
-        id: `gf-${Date.now()}`,
-        name: `Perimeter ${geofences.length + 1}`,
-        type: 'circle',
-        color: 'cyan',
-        center: draftCircleCenter,
-        radiusMeters: 300,
-        alertOnExit,
-      };
-    }
-
-    if (!created) {
-      setSaveNotice('Click map to place polygon/circle first');
-      setTimeout(() => setSaveNotice(null), 2500);
-      return;
-    }
-
-    addGeofence(created);
-    try {
-      if (created.type === 'polygon' && created.coordinates) {
-        await api.createGeofence({
-          name: created.name,
-          fenceType: 'polygon',
-          polygonCoords: created.coordinates,
-          alertOnEnter: true,
-          alertOnExit,
-        });
-      } else if (created.type === 'circle' && created.center) {
-        await api.createGeofence({
-          name: created.name,
-          fenceType: 'circle',
-          centerLat: created.center[1],
-          centerLon: created.center[0],
-          radiusM: created.radiusMeters ?? 300,
-          alertOnEnter: true,
-          alertOnExit,
-        });
-      }
-    } catch {
-      // Saved locally in showcase mode
-    }
-
-    setDraftPolygonPts([]);
-    setDraftCircleCenter(null);
-    setDrawMode(null);
-    setSaveNotice('Geofence saved to PostGIS');
-    setTimeout(() => setSaveNotice(null), 2500);
-  };
+  }, [activePoints]);
 
   const currentDisplayTime = useMemo(() => {
-    const minutes = Math.round(8 * 60 + (progressIdx / 9) * (9 * 60));
-    const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
-    const mm = String(minutes % 60).padStart(2, '0');
-    return `${hh}:${mm}`;
-  }, [progressIdx]);
+    const startMs = Date.parse(selectedSession.startAt);
+    const endMs = Date.parse(selectedSession.endAt);
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs) {
+      const ratio = Math.min(Math.max(progressIdx / maxIdx, 0), 1);
+      const cur = new Date(startMs + (endMs - startMs) * ratio);
+      return cur.toLocaleTimeString(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+    }
+    return currentCursor.time;
+  }, [selectedSession, progressIdx, maxIdx, currentCursor.time]);
+
+  const endDisplayTime = formatShortTime(selectedSession.endAt);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#090b0f]">
       {/* Full-Viewport 2D Dark Vector Map */}
       <Map
         initialViewState={{
-          longitude: DEFAULT_LNG,
-          latitude: DEFAULT_LAT,
+          longitude: activePoints[0]?.lng ?? DEFAULT_LNG,
+          latitude: activePoints[0]?.lat ?? DEFAULT_LAT,
           zoom: 14.3,
         }}
         mapStyle={mapStyle}
-        onClick={handleMapClick}
-        cursor={drawMode ? 'crosshair' : 'grab'}
         attributionControl={false}
         style={{ width: '100%', height: '100%' }}
       >
-        {/* Translucent PostGIS Geofences */}
-        <Source id="geofences-src" type="geojson" data={geofencesGeoJson}>
-          <Layer
-            id="geofences-fill"
-            type="fill"
-            paint={{
-              'fill-color': ['get', 'fillColor'],
-              'fill-opacity': 0.24,
-            }}
-          />
-          <Layer
-            id="geofences-line"
-            type="line"
-            paint={{
-              'line-color': ['get', 'strokeColor'],
-              'line-width': 2.2,
-              'line-opacity': 0.9,
-            }}
-          />
-        </Source>
-
         {/* Multi-colored Speed-Gradient Route */}
         <Source id="playback-route-src" type="geojson" data={routeSegmentsGeoJson}>
           <Layer
@@ -315,42 +329,16 @@ export function PlaybackGeofenceStudio({
           />
         </Source>
 
-        {/* Polygon Vertex Dots */}
-        {geofences
-          .filter((g) => g.type === 'polygon' && g.coordinates)
-          .flatMap((g) =>
-            (g.coordinates ?? []).map((coord, idx) => (
-              <Marker key={`${g.id}-v-${idx}`} longitude={coord[0]} latitude={coord[1]}>
-                <span className="block h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              </Marker>
-            )),
-          )}
-
-        {/* Geofence Floating Name Pills */}
-        {geofences.map((gf) => {
-          const center =
-            gf.type === 'circle'
-              ? gf.center ?? [-6.9547, 33.8826]
-              : turf.centroid(
-                  turf.polygon([[...(gf.coordinates ?? []), (gf.coordinates ?? [])[0]]]),
-                ).geometry.coordinates;
-          return (
-            <Marker key={`${gf.id}-label`} longitude={center[0]} latitude={center[1]}>
-              <span className="rounded-md border border-zinc-700/80 bg-[#0d1117]/88 px-2.5 py-1 text-[11px] font-medium text-zinc-100 shadow-lg backdrop-blur-md">
-                {gf.name}
-              </span>
-            </Marker>
-          );
-        })}
-
         {/* Circular "P" Stop Markers */}
-        {SHOWCASE_PLAYBACK_POINTS.filter((p) => p.isStop).map((stop, idx) => (
-          <Marker key={`stop-${idx}`} longitude={stop.lng} latitude={stop.lat}>
-            <div className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-600/80 bg-[#151922] text-xs font-bold text-zinc-300 shadow-lg">
-              P
-            </div>
-          </Marker>
-        ))}
+        {activePoints
+          .filter((p) => p.isStop)
+          .map((stop, idx) => (
+            <Marker key={`stop-${idx}`} longitude={stop.lng} latitude={stop.lat}>
+              <div className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-600/80 bg-[#151922] text-xs font-bold text-zinc-300 shadow-lg">
+                P
+              </div>
+            </Marker>
+          ))}
 
         {/* Active Playback Cursor */}
         <Marker longitude={currentCursor.lng} latitude={currentCursor.lat} anchor="center">
@@ -371,20 +359,33 @@ export function PlaybackGeofenceStudio({
       {/* Top-Left Floating Telemetry Pill */}
       <div className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-zinc-800/85 bg-[#10141a]/88 px-3.5 py-2.5 shadow-2xl backdrop-blur-xl sm:left-5 sm:top-5">
         <Link href="/dashboard" className="flex items-center gap-2">
-          <RadarLogo size={26} />
+          <GeoPulseLogo size={26} />
           <span className="text-base font-semibold tracking-tight text-white">GeoPulse</span>
         </Link>
         <div className="h-6 w-px bg-zinc-800" />
         <div className="font-mono-tabular text-[11px] leading-tight text-zinc-300">
-          <div>UNIT-408 &bull; {currentCursor.speedKmh} km/h</div>
-          <div className="text-zinc-500">2026-11-27 {currentDisplayTime} UTC</div>
+          <div className="flex items-center gap-1.5">
+            <span>{activeDevice?.name ?? 'UNIT-408'}</span>
+            <span className="text-zinc-500">&bull;</span>
+            <span className="text-cyan-300">{currentCursor.speedKmh} km/h</span>
+          </div>
+          <div className="text-zinc-400">
+            {selectedSession.distanceKm.toFixed(1)} km &bull;{' '}
+            {selectedSession.fuelConsumedL.toFixed(1)} L fuel
+          </div>
         </div>
         <div className="hidden items-center gap-1 pl-2 sm:flex">
           <Link
             href="/dashboard"
             className="rounded-md px-2 py-1 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-white"
           >
-            Cockpit
+            Live Map
+          </Link>
+          <Link
+            href="/dashboard/geofences"
+            className="rounded-md px-2 py-1 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-white"
+          >
+            Geofences
           </Link>
           <Link
             href="/dashboard/reports"
@@ -395,95 +396,109 @@ export function PlaybackGeofenceStudio({
         </div>
       </div>
 
-      {/* Top-Right Geofence Studio Card */}
-      {studioOpen ? (
-        <div className="absolute right-3 top-20 z-20 w-[268px] rounded-2xl border border-zinc-800/85 bg-[#11151b]/90 p-4 shadow-2xl backdrop-blur-xl sm:right-5 sm:top-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">Geofence Studio</h2>
-            <button
-              type="button"
-              onClick={() => setStudioOpen(false)}
-              className="cursor-pointer text-zinc-400 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="mt-3.5 grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setDrawMode(drawMode === 'polygon' ? null : 'polygon');
-                setDraftCircleCenter(null);
-              }}
-              className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-[11px] font-medium transition ${
-                drawMode === 'polygon'
-                  ? 'border-emerald-400 bg-emerald-500/15 text-emerald-300'
-                  : 'border-zinc-800 bg-[#171c24] text-zinc-300 hover:border-zinc-700'
-              }`}
-            >
-              <Pentagon className="h-4 w-4 text-emerald-400" />
-              Polygon
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setDrawMode(drawMode === 'circle' ? null : 'circle');
-                setDraftPolygonPts([]);
-              }}
-              className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border py-3 text-[11px] font-medium transition ${
-                drawMode === 'circle'
-                  ? 'border-cyan-400 bg-cyan-500/15 text-cyan-300'
-                  : 'border-zinc-800 bg-[#171c24] text-zinc-300 hover:border-zinc-700'
-              }`}
-            >
-              <CircleIcon className="h-4 w-4 text-cyan-400" />
-              Circle
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSaveGeofence}
-              className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl bg-[#10b981] py-3 text-[11px] font-semibold text-white shadow-[0_0_20px_rgba(16,185,129,0.28)] transition hover:bg-[#059669]"
-            >
-              <Save className="h-4 w-4" />
-              Save
-            </button>
-          </div>
-
-          <div className="mt-4 flex items-center justify-between border-t border-zinc-800/80 pt-3">
-            <span className="flex items-center gap-2 text-xs text-zinc-300">
-              <Bell className="h-3.5 w-3.5 text-zinc-400" />
-              Alert-on-Exit
-            </span>
-            <button
-              type="button"
-              onClick={() => setAlertOnExit((v) => !v)}
-              className={`relative h-5 w-9 cursor-pointer rounded-full transition ${
-                alertOnExit ? 'bg-emerald-500' : 'bg-zinc-700'
-              }`}
-            >
-              <span
-                className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${
-                  alertOnExit ? 'left-4.5' : 'left-0.5'
-                }`}
-              />
-            </button>
-          </div>
-
-          {saveNotice && (
-            <p className="mt-2.5 text-[11px] text-emerald-300">{saveNotice}</p>
-          )}
-        </div>
-      ) : (
+      {/* Top-Right Playbacks Toggle Button (when collapsed) */}
+      {!listOpen && (
         <button
           type="button"
-          onClick={() => setStudioOpen(true)}
-          className="absolute right-4 top-4 z-20 cursor-pointer rounded-xl border border-zinc-800 bg-[#11151b]/90 px-3.5 py-2 text-xs font-medium text-white backdrop-blur-xl"
+          onClick={() => setListOpen(true)}
+          className="absolute right-3 top-3 z-20 flex cursor-pointer items-center gap-2 rounded-xl border border-zinc-800/85 bg-[#10141a]/90 px-3.5 py-2.5 text-xs font-medium text-zinc-200 shadow-2xl backdrop-blur-xl hover:border-cyan-500/50 hover:text-white sm:right-5 sm:top-5"
         >
-          Open Geofence Studio
+          <ListFilter className="h-4 w-4 text-cyan-400" />
+          <span>Playbacks ({sessions.length})</span>
         </button>
+      )}
+
+      {/* Right Floating Playback Selector List */}
+      {listOpen && (
+        <aside className="absolute right-3 top-3 z-20 flex max-h-[calc(100vh-14rem)] w-[calc(100vw-24px)] max-w-sm flex-col rounded-2xl border border-zinc-800/85 bg-[#10141a]/92 shadow-2xl backdrop-blur-xl sm:right-5 sm:top-5">
+          <div className="flex items-center justify-between border-b border-zinc-800/80 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Playback History</h2>
+              <p className="text-[11px] text-zinc-400">
+                {loadingList
+                  ? 'Loading trips...'
+                  : `${sessions.length} ${sessions.length === 1 ? 'playback' : 'playbacks'} available`}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {devices.length > 1 && (
+                <select
+                  aria-label="Select vehicle"
+                  value={activeDevice?.id ?? ''}
+                  onChange={(e) => setActiveDeviceId(Number(e.target.value))}
+                  className="max-w-[130px] rounded-lg border border-zinc-700/80 bg-[#151922] px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-cyan-500"
+                >
+                  {devices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => setListOpen(false)}
+                aria-label="Close playback list"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 space-y-2 overflow-y-auto p-3">
+            {sessions.map((session) => {
+              const selected = session.id === selectedSession.id;
+              return (
+                <button
+                  key={session.id}
+                  type="button"
+                  onClick={() => handleSelectSession(session)}
+                  className={`w-full cursor-pointer rounded-xl border p-3 text-left transition ${
+                    selected
+                      ? 'border-cyan-500/60 bg-cyan-500/10 shadow-[0_0_20px_rgba(34,211,238,0.12)]'
+                      : 'border-zinc-800/80 bg-[#151922]/75 hover:border-zinc-700 hover:bg-[#181d27]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-white">
+                      {session.label}
+                    </span>
+                    <ChevronRight
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        selected ? 'text-cyan-400' : 'text-zinc-500'
+                      }`}
+                    />
+                  </div>
+
+                  <div className="mt-2 space-y-1 font-mono-tabular text-[11px] text-zinc-400">
+                    <div className="flex items-center gap-1.5">
+                      <Clock className="h-3 w-3 shrink-0 text-emerald-400" />
+                      <span className="text-zinc-500">Start:</span>
+                      <span className="text-zinc-200">{formatDateTime(session.startAt)}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Clock className="h-3 w-3 shrink-0 text-cyan-400" />
+                      <span className="text-zinc-500">End:</span>
+                      <span className="text-zinc-200">{formatDateTime(session.endAt)}</span>
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex items-center gap-3 border-t border-zinc-800/70 pt-2 font-mono-tabular text-[11px]">
+                    <span className="inline-flex items-center gap-1 text-emerald-300">
+                      <Route className="h-3 w-3" />
+                      {session.distanceKm.toFixed(1)} km
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-300">
+                      <Fuel className="h-3 w-3" />
+                      {session.fuelConsumedL.toFixed(1)} L consumed
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
       )}
 
       {/* Bottom Timeline Scrubber & Dual-Axis Speed/Fuel Chart */}
@@ -515,30 +530,33 @@ export function PlaybackGeofenceStudio({
             ))}
           </div>
 
-          <div className="relative flex-1 min-w-[160px]">
+          <div className="relative min-w-[160px] flex-1">
             <input
               type="range"
               min={0}
-              max={SHOWCASE_PLAYBACK_POINTS.length - 1}
+              max={maxIdx}
               step={0.05}
               value={progressIdx}
               onChange={(e) => setProgressIdx(Number(e.target.value))}
               style={{
-                background: `linear-gradient(to right, #22d3ee ${(progressIdx / (SHOWCASE_PLAYBACK_POINTS.length - 1)) * 100}%, #27272a ${(progressIdx / (SHOWCASE_PLAYBACK_POINTS.length - 1)) * 100}%)`,
+                background: `linear-gradient(to right, #22d3ee ${(progressIdx / maxIdx) * 100}%, #27272a ${(progressIdx / maxIdx) * 100}%)`,
               }}
               className="geopulse-slider w-full"
             />
           </div>
 
           <span className="font-mono-tabular text-xs text-zinc-300">
-            {currentDisplayTime} / 17:00
+            {loadingRoute ? 'Loading route...' : `${currentDisplayTime} / ${endDisplayTime}`}
           </span>
         </div>
 
         {/* Embedded Speed & Fuel Area Chart */}
         <div className="mt-3 h-24 w-full sm:h-28">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={SHOWCASE_PLAYBACK_POINTS} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+            <ComposedChart
+              data={activePoints}
+              margin={{ top: 6, right: 8, left: -16, bottom: 0 }}
+            >
               <defs>
                 <linearGradient id="playbackSpeedGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#10b981" stopOpacity={0.45} />

@@ -3,10 +3,13 @@ package server
 import (
 	"bufio"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -31,19 +34,26 @@ type DownlinkCommand struct {
 }
 
 type TCPServer struct {
-	addr     string
-	rdb      *redis.Client
-	listener net.Listener
+	addr       string
+	rdb        *redis.Client
+	listener   net.Listener
+	rawLogPath string
 
 	mu       sync.RWMutex
 	sessions map[string]net.Conn
+	rawLogMu sync.Mutex
 }
 
-func NewTCPServer(addr string, rdb *redis.Client) *TCPServer {
+func NewTCPServer(addr string, rdb *redis.Client, rawLogPath ...string) *TCPServer {
+	logPath := ""
+	if len(rawLogPath) > 0 {
+		logPath = strings.TrimSpace(rawLogPath[0])
+	}
 	return &TCPServer{
-		addr:     addr,
-		rdb:      rdb,
-		sessions: make(map[string]net.Conn),
+		addr:       addr,
+		rdb:        rdb,
+		rawLogPath: logPath,
+		sessions:   make(map[string]net.Conn),
 	}
 }
 
@@ -98,6 +108,7 @@ func (s *TCPServer) handleConn(ctx context.Context, conn net.Conn) {
 		}
 
 		frame, err := coban.ParseFrame(chunk)
+		s.logRawPacket(conn.RemoteAddr().String(), chunk, frame, err)
 		if err != nil {
 			log.Printf("invalid frame %q: %v", chunk, err)
 			continue
@@ -246,4 +257,56 @@ func (s *TCPServer) publishCommandResult(ctx context.Context, commandID int, ime
 			"timestamp": time.Now().UTC().Format(time.RFC3339),
 		},
 	}).Err()
+}
+
+type rawPacketRecord struct {
+	Timestamp string `json:"ts"`
+	Remote    string `json:"remote"`
+	Raw       string `json:"raw"`
+	Hex       string `json:"hex"`
+	Parsed    bool   `json:"parsed"`
+	Type      string `json:"type,omitempty"`
+	IMEI      string `json:"imei,omitempty"`
+	GPSValid  bool   `json:"gpsValid,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+func (s *TCPServer) logRawPacket(remote, raw string, frame *coban.ParsedFrame, parseErr error) {
+	if s.rawLogPath == "" {
+		return
+	}
+	rec := rawPacketRecord{
+		Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+		Remote:    remote,
+		Raw:       raw,
+		Hex:       hex.EncodeToString([]byte(raw)),
+		Parsed:    parseErr == nil && frame != nil,
+	}
+	if frame != nil {
+		rec.Type = string(frame.Type)
+		rec.IMEI = frame.IMEI
+		rec.GPSValid = frame.GPSValid
+	}
+	if parseErr != nil {
+		rec.Error = parseErr.Error()
+	}
+
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return
+	}
+
+	s.rawLogMu.Lock()
+	defer s.rawLogMu.Unlock()
+
+	if dir := filepath.Dir(s.rawLogPath); dir != "" && dir != "." {
+		_ = os.MkdirAll(dir, 0o755)
+	}
+	f, err := os.OpenFile(s.rawLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		log.Printf("raw gps log open error: %v", err)
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(line, '\n'))
 }
