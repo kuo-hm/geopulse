@@ -252,14 +252,44 @@ func mapKeyword(keyword string) (alarm string, cmdAck string) {
 		return "acc_on", ""
 	case "acc off":
 		return "acc_off", ""
-	case "stop", "cut oil", "j":
+	case "stop", "cut oil", "j", "jt":
 		return "", "cut_oil"
-	case "resume", "k":
+	case "resume", "k", "kt":
 		return "", "resume_oil"
-	case "arm", "l":
+	case "arm", "l", "lt":
 		return "", "arm"
-	case "disarm", "m":
+	case "disarm", "m", "mt":
 		return "", "disarm"
+	case "ct":
+		return "", "set_interval"
+	case "et":
+		return "", "clear_alarm"
+	case "ft":
+		return "", "set_move"
+	case "gt":
+		return "", "set_geofence"
+	case "ht":
+		return "", "set_overspeed"
+	case "it":
+		return "", "set_timezone"
+	case "pt":
+		return "", "set_angle_upload"
+	case "rt":
+		return "", "reboot"
+	case "st":
+		return "", "set_sleep"
+	case "tt":
+		return "", "set_distance_tracking"
+	case "ut":
+		return "", "voice_monitor"
+	case "vt":
+		return "", "low_battery_alarm"
+	case "wt":
+		return "", "set_shock_sensitivity"
+	case "xt":
+		return "", "cancel_tracking"
+	case "zt":
+		return "", "set_low_voltage_alarm"
 	default:
 		return keyword, ""
 	}

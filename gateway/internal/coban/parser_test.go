@@ -52,6 +52,15 @@ func TestParseTelemetryAndAlarms(t *testing.T) {
 	if err != nil || sos.Alarm != "sos" {
 		t.Fatalf("expected sos alarm, got %+v err=%v", sos, err)
 	}
+
+	kt, err := ParseFrame("imei:869220042217707,kt,261127171947,100%,F,171947.000,A,3357.59522,N,00651.82311,W,,,,0,0,,,;")
+	if err != nil || kt.CommandAck != "resume_oil" || kt.Alarm != "" {
+		t.Fatalf("expected resume_oil ack, got %+v err=%v", kt, err)
+	}
+	mt, err := ParseFrame("imei:869220042217707,mt,261127171951,100%,F,171951.000,A,3357.59522,N,00651.82311,W,,,,0,0,,,;")
+	if err != nil || mt.CommandAck != "disarm" || mt.Alarm != "" {
+		t.Fatalf("expected disarm ack, got %+v err=%v", mt, err)
+	}
 }
 
 func TestParseStatusFrame(t *testing.T) {
