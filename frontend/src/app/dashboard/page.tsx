@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   Car,
   Lock,
+  LogOut,
   Menu,
   Navigation,
   Plus,
@@ -307,6 +308,14 @@ export default function DashboardCockpitPage() {
               />
               {socketConnected ? 'Connected' : 'Reconnecting'}
             </div>
+            <Link
+              href="/logout"
+              title="Sign Out"
+              aria-label="Sign Out"
+              className="inline-flex items-center justify-center rounded-lg border border-zinc-700/80 bg-zinc-900/80 p-1.5 text-zinc-300 transition hover:border-rose-500/50 hover:text-rose-300"
+            >
+              <LogOut className="h-4 w-4" />
+            </Link>
           </div>
         </div>
 

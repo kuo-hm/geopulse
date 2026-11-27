@@ -20,7 +20,7 @@ import { useTelemetryStore } from '@/store/use-telemetry-store';
 
 const loginSchema = z.object({
   email: z.string().email('Enter a valid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: z.string().min(1, 'Password is required'),
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
@@ -103,10 +103,10 @@ export default function LoginPage() {
       const res = await api.login(values.email, values.password);
       setAuth(res.accessToken, res.refreshToken, res.user.email);
       router.push('/dashboard');
-    } catch {
-      // Seamless local cockpit preview when backend containers are not running
-      setAuth('demo-access-token', 'demo-refresh-token', values.email);
-      router.push('/dashboard');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Sign in failed. Check backend connection.',
+      );
     }
   };
 

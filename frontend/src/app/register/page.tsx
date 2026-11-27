@@ -21,7 +21,7 @@ type RegisterValues = z.infer<typeof registerSchema>;
 export default function RegisterPage() {
   const router = useRouter();
   const setAuth = useTelemetryStore((s) => s.setAuth);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const {
     register,
@@ -32,17 +32,15 @@ export default function RegisterPage() {
   });
 
   const onSubmit = async (values: RegisterValues) => {
-    setNotice(null);
+    setErrorMsg(null);
     try {
       const res = await api.register(values.email, values.password, values.name);
       setAuth(res.accessToken, res.refreshToken, res.user.email);
       router.push('/dashboard');
-    } catch {
-      setNotice('Account staged in demo mode — check Mailpit (:8025) when backend is active.');
-      setTimeout(() => {
-        setAuth('demo-access-token', 'demo-refresh-token', values.email);
-        router.push('/dashboard');
-      }, 900);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Registration failed. Check backend connection.',
+      );
     }
   };
 
@@ -94,9 +92,9 @@ export default function RegisterPage() {
             )}
           </div>
 
-          {notice && (
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-              {notice}
+          {errorMsg && (
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              {errorMsg}
             </div>
           )}
 

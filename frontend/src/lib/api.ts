@@ -125,7 +125,18 @@ class ApiClient {
 
     if (!res.ok) {
       const text = await res.text().catch(() => res.statusText);
-      throw new Error(text || `HTTP ${res.status}`);
+      let message = text || `HTTP ${res.status}`;
+      try {
+        const parsed = JSON.parse(text) as { message?: string | string[] };
+        if (Array.isArray(parsed.message)) {
+          message = parsed.message.join(', ');
+        } else if (typeof parsed.message === 'string' && parsed.message) {
+          message = parsed.message;
+        }
+      } catch {
+        // plain text response
+      }
+      throw new Error(message);
     }
 
     if (res.status === 204) return undefined as T;
@@ -147,6 +158,13 @@ class ApiClient {
     return this.request<AuthResponse>('/auth/register', {
       method: 'POST',
       body: JSON.stringify({ email, password, name }),
+    });
+  }
+
+  logout(refreshToken: string) {
+    return this.request<void>('/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
     });
   }
 
