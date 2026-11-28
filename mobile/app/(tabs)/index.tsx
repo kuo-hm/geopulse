@@ -56,6 +56,9 @@ export default function CockpitScreen() {
   const [fuelAlertInput, setFuelAlertInput] = useState('20');
   const [fuelSaving, setFuelSaving] = useState(false);
   const [fuelLogs, setFuelLogs] = useState<ApiFuelLog[]>([]);
+  const [odoModalOpen, setOdoModalOpen] = useState(false);
+  const [odoInput, setOdoInput] = useState('');
+  const [odoSaving, setOdoSaving] = useState(false);
 
   const cycleLayer = () => {
     setMapLayer((prev) =>
@@ -225,6 +228,35 @@ export default function CockpitScreen() {
     }
   };
 
+  const openOdoModal = () => {
+    if (!activeDevice) return;
+    setOdoInput(String(Math.round((activeDevice.odometerKm ?? 0) * 10) / 10));
+    setOdoModalOpen(true);
+  };
+
+  const handleSaveOdometer = async () => {
+    if (!activeDevice) return;
+    const km = Number(odoInput.trim());
+    if (!Number.isFinite(km) || km < 0) {
+      Alert.alert('Invalid Odometer', 'Enter a valid non-negative KM value.');
+      return;
+    }
+    setOdoSaving(true);
+    try {
+      const updated = await api.updateDevice(activeDevice.id, { odometerKm: km });
+      applyDeviceSettingsPatch(activeDevice.id, {
+        odometerKm: updated.odometerKm ?? km,
+      });
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setOdoModalOpen(false);
+      Alert.alert('Odometer Updated', `Set to ${Math.round(updated.odometerKm ?? km).toLocaleString()} km.`);
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to save odometer');
+    } finally {
+      setOdoSaving(false);
+    }
+  };
+
   const mapMarkers = useMemo(
     () =>
       devices.map((d) => ({
@@ -382,10 +414,18 @@ export default function CockpitScreen() {
                   IMEI {activeDevice.imei} · {lastEventText ?? 'Ready'}
                 </Text>
               </View>
-              <Pressable onPress={copyCoordinates} style={styles.coordChip}>
-                <Ionicons name="copy-outline" size={13} color={COLORS.cyan} />
-                <Text style={styles.coordText}>GPS</Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <Pressable onPress={openOdoModal} style={styles.coordChip}>
+                  <Ionicons name="speedometer-outline" size={13} color={COLORS.cyan} />
+                  <Text style={styles.coordText}>
+                    {Math.round(activeDevice.odometerKm ?? 0).toLocaleString()} km
+                  </Text>
+                </Pressable>
+                <Pressable onPress={copyCoordinates} style={styles.coordChip}>
+                  <Ionicons name="copy-outline" size={13} color={COLORS.cyan} />
+                  <Text style={styles.coordText}>GPS</Text>
+                </Pressable>
+              </View>
             </View>
 
             <View style={styles.metricsGrid}>
@@ -709,6 +749,38 @@ export default function CockpitScreen() {
                 <Text style={styles.modalSaveText}>
                   {fuelSaving ? 'Saving...' : 'Update Tank'}
                 </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Odometer Calibration Modal */}
+      <Modal visible={odoModalOpen} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Bike Odometer (KM)</Text>
+            <Text style={styles.emptySub}>
+              Enter your current dashboard KM. GeoPulse will keep counting automatically as you ride.
+            </Text>
+            <TextInput
+              value={odoInput}
+              onChangeText={setOdoInput}
+              placeholder="e.g. 12450"
+              placeholderTextColor={COLORS.textDim}
+              keyboardType="decimal-pad"
+              style={styles.modalInput}
+            />
+            <View style={styles.modalActions}>
+              <Pressable onPress={() => setOdoModalOpen(false)} style={styles.modalCancel}>
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={odoSaving}
+                onPress={() => void handleSaveOdometer()}
+                style={styles.modalSave}
+              >
+                <Text style={styles.modalSaveText}>{odoSaving ? 'Saving...' : 'Save KM'}</Text>
               </Pressable>
             </View>
           </View>

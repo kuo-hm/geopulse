@@ -112,7 +112,10 @@ export class DevicesService {
 
   async update(deviceId: number, input: UpdateDeviceInput): Promise<Device> {
     await this.findAccessible(deviceId, 'manage');
-    const patch: Partial<typeof devices.$inferInsert> = { ...input };
+    const patch: Partial<typeof devices.$inferInsert> = {
+      ...input,
+      ...(input.odometerKm !== undefined ? { odometerKm: Number(input.odometerKm.toFixed(1)) } : {}),
+    };
     if (input.fuelProfile && input.fuelProfile !== 'custom') {
       const spec = VEHICLE_FUEL_PRESETS[input.fuelProfile];
       if (input.fuelTankCapacityL === undefined) patch.fuelTankCapacityL = spec.tankCapacityL;

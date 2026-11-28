@@ -87,6 +87,7 @@ export default function DashboardCockpitPage() {
   const [editPlate, setEditPlate] = useState('');
   const [editType, setEditType] = useState<VehicleType>('car');
   const [editOverspeed, setEditOverspeed] = useState('');
+  const [editOdometer, setEditOdometer] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -284,6 +285,7 @@ export default function DashboardCockpitPage() {
     setEditPlate(activeDevice.plateNumber ?? '');
     setEditType(activeDevice.vehicleType ?? 'car');
     setEditOverspeed(activeDevice.overspeedKmh ? String(activeDevice.overspeedKmh) : '');
+    setEditOdometer(String(Math.round((activeDevice.odometerKm ?? 0) * 10) / 10));
     setEditError(null);
     setEditModalOpen(true);
   };
@@ -294,11 +296,15 @@ export default function DashboardCockpitPage() {
     setEditError(null);
     try {
       const overspeedNum = editOverspeed.trim() ? Number(editOverspeed.trim()) : undefined;
+      const odometerNum = editOdometer.trim() ? Number(editOdometer.trim()) : undefined;
       const updated = await api.updateDevice(activeDevice.id, {
         name: editName.trim(),
         plateNumber: editPlate.trim() || undefined,
         vehicleType: editType,
         ...(overspeedNum && Number.isFinite(overspeedNum) ? { overspeedKmh: overspeedNum } : {}),
+        ...(odometerNum != null && Number.isFinite(odometerNum) && odometerNum >= 0
+          ? { odometerKm: odometerNum }
+          : {}),
       });
       addOrUpdateDevice({
         ...activeDevice,
@@ -307,6 +313,7 @@ export default function DashboardCockpitPage() {
         vehicleType: updated.vehicleType,
         plateNumber: updated.plateNumber ?? null,
         overspeedKmh: updated.overspeedKmh ?? null,
+        odometerKm: updated.odometerKm ?? activeDevice.odometerKm,
       });
       setEditModalOpen(false);
     } catch (err) {
@@ -577,6 +584,7 @@ export default function DashboardCockpitPage() {
                 <p className="mt-0.5 text-[10px] uppercase tracking-wider text-zinc-500">
                   {activeDevice.vehicleType}
                   {activeDevice.plateNumber ? ` · ${activeDevice.plateNumber}` : ''}
+                  {` · ${Math.round(activeDevice.odometerKm ?? 0).toLocaleString()} km`}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -1049,17 +1057,31 @@ export default function DashboardCockpitPage() {
                   />
                 </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs text-zinc-400">Overspeed Alert (km/h)</label>
-                <input
-                  type="number"
-                  min={10}
-                  max={300}
-                  value={editOverspeed}
-                  onChange={(e) => setEditOverspeed(e.target.value)}
-                  placeholder="120"
-                  className="font-mono-tabular w-full rounded-lg border border-zinc-700 bg-[#171b24] px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs text-zinc-400">Overspeed Alert (km/h)</label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={300}
+                    value={editOverspeed}
+                    onChange={(e) => setEditOverspeed(e.target.value)}
+                    placeholder="120"
+                    className="font-mono-tabular w-full rounded-lg border border-zinc-700 bg-[#171b24] px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-zinc-400">Current Odometer (km)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={editOdometer}
+                    onChange={(e) => setEditOdometer(e.target.value)}
+                    placeholder="12450"
+                    className="font-mono-tabular w-full rounded-lg border border-zinc-700 bg-[#171b24] px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
+                  />
+                </div>
               </div>
               {editError && (
                 <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">

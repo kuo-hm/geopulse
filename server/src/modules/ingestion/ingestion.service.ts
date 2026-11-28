@@ -219,7 +219,8 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
     let addedKm = 0;
     if (data.gpsValid && device.lastLat != null && device.lastLon != null) {
       const dist = haversineKm(device.lastLat, device.lastLon, data.lat, data.lon);
-      if (dist < 50) addedKm = dist; // ignore GPS jump artifacts
+      const isMoving = data.speedKmh >= 2 || accOn || dist >= 0.03;
+      if (dist < 50 && isMoving) addedKm = dist; // ignore parked GPS jitter & jump artifacts
     }
 
     const tankCapacity = device.fuelTankCapacityL > 0 ? device.fuelTankCapacityL : 15.0;

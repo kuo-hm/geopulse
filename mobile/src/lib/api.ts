@@ -418,6 +418,7 @@ class MobileApiClient {
       plateNumber?: string;
       vehicleType?: 'car' | 'motorcycle' | 'truck' | 'van' | 'asset';
       overspeedKmh?: number;
+      odometerKm?: number;
       fuelLPer100Km?: number;
       fuelPricePerLiter?: number;
       fuelTankCapacityL?: number;
