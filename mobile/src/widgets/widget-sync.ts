@@ -43,6 +43,21 @@ export async function syncAllWidgets(
               ? 'IDLE'
               : 'ONLINE';
 
+      const baseL100 = active.fuelLPer100Km ?? 4.2;
+      const rangeKm =
+        active.fuelRemainingL != null && baseL100 > 0
+          ? Math.max(0, Math.round((active.fuelRemainingL / baseL100) * 100))
+          : null;
+      const bikePowerCut = active.externalPowerConnected === false;
+      const bikePowerLabel =
+        active.externalVoltageV != null
+          ? `${active.externalVoltageV.toFixed(1)}V`
+          : bikePowerCut
+            ? '12V CUT'
+            : '12V OK';
+      const presetLabel = (active.activePreset ?? 'balanced').replace('_', ' ').toUpperCase();
+      const lowFuelState = active.lowFuelAlertState ?? 'ok';
+
       VehicleTelemetryWidget.updateSnapshot({
         deviceId: active.id,
         deviceName: active.name,
@@ -50,17 +65,31 @@ export async function syncAllWidgets(
         statusLabel,
         speedKmh: active.speedKmh,
         fuelPct: active.fuelPct,
+        fuelRemainingL: active.fuelRemainingL ?? null,
+        fuelTankCapacityL: active.fuelTankCapacityL ?? 15,
+        rangeKm,
+        lowFuelState,
         batteryPct: active.batteryPct,
+        bikePowerLabel,
+        bikePowerCut,
+        accOn: active.accOn,
+        presetLabel,
+        odometerKm: active.odometerKm ?? 0,
         lastSeen: formatRelativeTime(active.lastSeenAt),
         armed: active.armed,
       });
 
+      const fuelBit =
+        active.fuelRemainingL != null
+          ? `${active.fuelRemainingL.toFixed(1)}L${rangeKm != null ? ` (~${rangeKm}km)` : ''}`
+          : `${active.fuelPct}% fuel`;
       QuickControlsWidget.updateSnapshot({
         deviceId: active.id,
         deviceName: active.name,
         armed: active.armed,
         immobilized: active.immobilized,
         online: active.online,
+        summaryLine: `${fuelBit} · ${bikePowerLabel} · ${active.online ? 'ONLINE' : 'OFFLINE'}`,
       });
     }
 

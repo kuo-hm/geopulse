@@ -60,11 +60,16 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
       last_status_raw TEXT,
       last_status_at TIMESTAMPTZ,
       settings_synced_at TIMESTAMPTZ,
-      fuel_l_per_100km DOUBLE PRECISION NOT NULL DEFAULT 8.0,
+      fuel_l_per_100km DOUBLE PRECISION NOT NULL DEFAULT 4.2,
       fuel_price_per_liter DOUBLE PRECISION NOT NULL DEFAULT 1.5,
-      fuel_tank_capacity_l DOUBLE PRECISION NOT NULL DEFAULT 60.0,
+      fuel_tank_capacity_l DOUBLE PRECISION NOT NULL DEFAULT 15.0,
+      fuel_profile TEXT NOT NULL DEFAULT 'voge_cu525',
+      fuel_remaining_l DOUBLE PRECISION,
+      low_fuel_threshold_pct INTEGER NOT NULL DEFAULT 20,
+      low_fuel_alert_state TEXT NOT NULL DEFAULT 'ok',
       last_lat DOUBLE PRECISION,
       last_lon DOUBLE PRECISION,
+      last_altitude DOUBLE PRECISION,
       last_speed_kmh DOUBLE PRECISION NOT NULL DEFAULT 0,
       last_course DOUBLE PRECISION NOT NULL DEFAULT 0,
       last_seen_at TIMESTAMPTZ,
@@ -80,7 +85,27 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS last_status_raw TEXT;
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS last_status_at TIMESTAMPTZ;
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS settings_synced_at TIMESTAMPTZ;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS fuel_profile TEXT NOT NULL DEFAULT 'voge_cu525';
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS fuel_remaining_l DOUBLE PRECISION;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS low_fuel_threshold_pct INTEGER NOT NULL DEFAULT 20;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS low_fuel_alert_state TEXT NOT NULL DEFAULT 'ok';
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS last_altitude DOUBLE PRECISION;
     CREATE INDEX IF NOT EXISTS devices_owner_idx ON devices (owner_id);
+
+    CREATE TABLE IF NOT EXISTS fuel_logs (
+      id SERIAL PRIMARY KEY,
+      device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL,
+      liters_added DOUBLE PRECISION NOT NULL DEFAULT 0,
+      tank_level_after_l DOUBLE PRECISION NOT NULL,
+      price_per_liter DOUBLE PRECISION,
+      total_cost DOUBLE PRECISION,
+      odometer_km DOUBLE PRECISION NOT NULL DEFAULT 0,
+      note TEXT,
+      recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS fuel_logs_device_idx ON fuel_logs (device_id, recorded_at);
 
     CREATE TABLE IF NOT EXISTS device_shares (
       id SERIAL PRIMARY KEY,

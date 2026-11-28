@@ -78,11 +78,22 @@ export const devices = pgTable(
     lastStatusRaw: text('last_status_raw'),
     lastStatusAt: timestamp('last_status_at', { withTimezone: true }),
     settingsSyncedAt: timestamp('settings_synced_at', { withTimezone: true }),
-    fuelLPer100Km: doublePrecision('fuel_l_per_100km').notNull().default(8.0),
+    fuelLPer100Km: doublePrecision('fuel_l_per_100km').notNull().default(4.2),
     fuelPricePerLiter: doublePrecision('fuel_price_per_liter').notNull().default(1.5),
-    fuelTankCapacityL: doublePrecision('fuel_tank_capacity_l').notNull().default(60.0),
+    fuelTankCapacityL: doublePrecision('fuel_tank_capacity_l').notNull().default(15.0),
+    fuelProfile: text('fuel_profile')
+      .$type<'voge_cu525' | 'motorcycle_generic' | 'car_generic' | 'custom'>()
+      .notNull()
+      .default('voge_cu525'),
+    fuelRemainingL: doublePrecision('fuel_remaining_l'),
+    lowFuelThresholdPct: integer('low_fuel_threshold_pct').notNull().default(20),
+    lowFuelAlertState: text('low_fuel_alert_state')
+      .$type<'ok' | 'low' | 'critical'>()
+      .notNull()
+      .default('ok'),
     lastLat: doublePrecision('last_lat'),
     lastLon: doublePrecision('last_lon'),
+    lastAltitude: doublePrecision('last_altitude'),
     lastSpeedKmh: doublePrecision('last_speed_kmh').notNull().default(0),
     lastCourse: doublePrecision('last_course').notNull().default(0),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
@@ -204,6 +215,28 @@ export const commands = pgTable(
   (t) => [index('commands_device_status_idx').on(t.deviceId, t.status, t.id)],
 );
 
+export const fuelLogs = pgTable(
+  'fuel_logs',
+  {
+    id: serial('id').primaryKey(),
+    deviceId: integer('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').$type<'full_tank' | 'add_liters' | 'set_level'>().notNull(),
+    litersAdded: doublePrecision('liters_added').notNull().default(0),
+    tankLevelAfterL: doublePrecision('tank_level_after_l').notNull(),
+    pricePerLiter: doublePrecision('price_per_liter'),
+    totalCost: doublePrecision('total_cost'),
+    odometerKm: doublePrecision('odometer_km').notNull().default(0),
+    note: text('note'),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('fuel_logs_device_idx').on(t.deviceId, t.recordedAt)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Device = typeof devices.$inferSelect;
 export type DeviceShare = typeof deviceShares.$inferSelect;
@@ -213,3 +246,4 @@ export type DeviceGeofence = typeof deviceGeofences.$inferSelect;
 export type Alert = typeof alerts.$inferSelect;
 export type Command = typeof commands.$inferSelect;
 export type PushToken = typeof pushTokens.$inferSelect;
+export type FuelLog = typeof fuelLogs.$inferSelect;

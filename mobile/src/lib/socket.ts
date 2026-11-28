@@ -13,8 +13,12 @@ export interface SocketPositionPayload {
   externalVoltageV?: number | null;
   externalPowerConnected?: boolean | null;
   batteryMv?: number;
+  fuelRemainingL?: number | null;
+  fuelTankCapacityL?: number | null;
   fuelPct?: number | null;
   fuelLevelPct?: number | null;
+  lowFuelAlertState?: 'ok' | 'low' | 'critical' | null;
+  odometerKm?: number | null;
 }
 
 export interface SocketDeviceSettingsPayload {
@@ -34,6 +38,15 @@ export interface SocketDeviceSettingsPayload {
   lastStatusRaw?: string | null;
   lastStatusAt?: string | null;
   settingsSyncedAt?: string | null;
+  fuelProfile?: 'voge_cu525' | 'motorcycle_generic' | 'car_generic' | 'custom';
+  fuelRemainingL?: number | null;
+  fuelTankCapacityL?: number;
+  fuelLPer100Km?: number;
+  fuelPricePerLiter?: number;
+  fuelPct?: number | null;
+  lowFuelThresholdPct?: number;
+  lowFuelAlertState?: 'ok' | 'low' | 'critical';
+  odometerKm?: number;
 }
 
 export interface SocketStatusPayload {

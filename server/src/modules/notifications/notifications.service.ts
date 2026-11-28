@@ -77,6 +77,15 @@ export class NotificationsService {
       lastStatusRaw: device.lastStatusRaw,
       lastStatusAt: device.lastStatusAt,
       settingsSyncedAt: device.settingsSyncedAt,
+      fuelProfile: device.fuelProfile,
+      fuelRemainingL: device.fuelRemainingL,
+      fuelTankCapacityL: device.fuelTankCapacityL,
+      fuelLPer100Km: device.fuelLPer100Km,
+      fuelPricePerLiter: device.fuelPricePerLiter,
+      fuelPct: device.fuelPct,
+      lowFuelThresholdPct: device.lowFuelThresholdPct,
+      lowFuelAlertState: device.lowFuelAlertState,
+      odometerKm: device.odometerKm,
     };
     this.gateway.emitToUser(device.ownerId, 'device_settings', payload);
     this.gateway.emitToDevice(device.id, 'device_settings', payload);

@@ -1,13 +1,16 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import { DevicePolicy } from './device.policy.js';
 import {
   type CreateDeviceInput,
   createDeviceSchema,
   type CreateShareInput,
   createShareSchema,
+  type LogFuelInput,
+  logFuelSchema,
   type UpdateDeviceInput,
   updateDeviceSchema,
 } from './devices.schemas.js';
@@ -75,6 +78,23 @@ export class DevicesController {
   @ApiOperation({ summary: 'Revoke a device share' })
   removeShare(@Param('id', ParseIntPipe) id: number, @Param('shareId', ParseIntPipe) shareId: number) {
     return this.devices.removeShare(id, shareId);
+  }
+
+  @Post(':id/fuel')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Log a fuel refill, full tank, or manual tank level calibration' })
+  logFuel(@Param('id', ParseIntPipe) id: number, @Body({ schema: logFuelSchema }) body: LogFuelInput) {
+    return this.devices.logFuel(id, body);
+  }
+
+  @Get(':id/fuel/logs')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'List recent fuel refill & calibration logs' })
+  listFuelLogs(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('limit', { schema: z.coerce.number().int().min(1).max(100).default(30) }) limit: number,
+  ) {
+    return this.devices.listFuelLogs(id, limit);
   }
 }
 

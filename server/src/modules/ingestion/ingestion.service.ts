@@ -10,6 +10,7 @@ import { RedisService } from '../../redis/redis.service.js';
 import { CommandsService, getAckTimeoutMs } from '../commands/commands.service.js';
 import { GeofencesService } from '../geofences/geofences.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { computeSegmentFuelL, estimateRemainingRangeKm } from '../reports/fuel-model.js';
 import { haversineKm } from '../reports/reports.service.js';
 
 const STREAM_TELEMETRY = 'gps:telemetry';
@@ -221,6 +222,58 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
       if (dist < 50) addedKm = dist; // ignore GPS jump artifacts
     }
 
+    const tankCapacity = device.fuelTankCapacityL > 0 ? device.fuelTankCapacityL : 15.0;
+    let nextFuelRemainingL = device.fuelRemainingL;
+    let nextFuelPct = data.fuelPct ?? device.fuelPct;
+
+    if (data.fuelPct != null) {
+      nextFuelRemainingL = Number(((data.fuelPct / 100) * tankCapacity).toFixed(2));
+    } else if (
+      nextFuelRemainingL != null &&
+      device.lastLat != null &&
+      device.lastLon != null &&
+      device.lastSeenAt != null
+    ) {
+      const burnedL = computeSegmentFuelL(
+        {
+          lat: device.lastLat,
+          lon: device.lastLon,
+          speedKmh: device.lastSpeedKmh,
+          altitude: device.lastAltitude,
+          accOn: device.accOn,
+          recordedAt: device.lastSeenAt,
+        },
+        {
+          lat: data.lat,
+          lon: data.lon,
+          speedKmh: data.speedKmh,
+          altitude: data.altitude ?? null,
+          accOn,
+          recordedAt,
+        },
+        {
+          baseLPer100Km: device.fuelLPer100Km,
+          fuelProfile: device.fuelProfile,
+        },
+        addedKm,
+      );
+      nextFuelRemainingL = Number(Math.max(0, nextFuelRemainingL - burnedL).toFixed(3));
+      nextFuelPct = Math.max(0, Math.min(100, Math.round((nextFuelRemainingL / tankCapacity) * 100)));
+    }
+
+    const criticalThreshold = Math.min(10, Math.floor(device.lowFuelThresholdPct / 2));
+    let nextFuelAlertState = device.lowFuelAlertState;
+    let lowFuelTrigger: 'low' | 'critical' | null = null;
+    if (nextFuelPct != null) {
+      if (nextFuelPct <= criticalThreshold && device.lowFuelAlertState !== 'critical') {
+        nextFuelAlertState = 'critical';
+        lowFuelTrigger = 'critical';
+      } else if (nextFuelPct <= device.lowFuelThresholdPct && device.lowFuelAlertState === 'ok') {
+        nextFuelAlertState = 'low';
+        lowFuelTrigger = 'low';
+      }
+    }
+
     const [pos] = await this.db
       .insert(positions)
       .values({
@@ -232,7 +285,7 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         altitude: data.altitude ?? 0,
         gpsValid: data.gpsValid,
         accOn,
-        fuelPct: data.fuelPct ?? null,
+        fuelPct: nextFuelPct ?? null,
         rawPayload: data.rawPayload,
         recordedAt,
       })
@@ -246,12 +299,15 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         accOn,
         lastLat: data.gpsValid ? data.lat : device.lastLat,
         lastLon: data.gpsValid ? data.lon : device.lastLon,
+        lastAltitude: data.gpsValid && data.altitude != null ? data.altitude : device.lastAltitude,
         lastSpeedKmh: data.speedKmh,
         lastCourse: data.course,
         batteryPct: batteryPct ?? device.batteryPct,
         externalVoltageV: data.externalVoltageV ?? device.externalVoltageV,
         externalPowerConnected,
-        fuelPct: data.fuelPct ?? device.fuelPct,
+        fuelRemainingL: nextFuelRemainingL,
+        fuelPct: nextFuelPct,
+        lowFuelAlertState: nextFuelAlertState,
         odometerKm: sql`${devices.odometerKm} + ${addedKm}`,
         lastSeenAt: recordedAt,
       })
@@ -281,6 +337,11 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
       batteryPct: updatedDevice.batteryPct,
       externalVoltageV: updatedDevice.externalVoltageV,
       externalPowerConnected: updatedDevice.externalPowerConnected,
+      fuelRemainingL: updatedDevice.fuelRemainingL,
+      fuelTankCapacityL: updatedDevice.fuelTankCapacityL,
+      fuelPct: updatedDevice.fuelPct,
+      lowFuelAlertState: updatedDevice.lowFuelAlertState,
+      odometerKm: updatedDevice.odometerKm,
     });
 
     if (data.commandAck) {
@@ -310,6 +371,24 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         lon: data.lon,
         speedKmh: data.speedKmh,
         message: `${device.name} exceeded speed limit (${data.speedKmh} > ${device.overspeedKmh} km/h)`,
+        recordedAt,
+      });
+    }
+
+    if (lowFuelTrigger && nextFuelPct != null) {
+      const remL = nextFuelRemainingL != null ? `${nextFuelRemainingL.toFixed(1)}L` : `${nextFuelPct}%`;
+      const rangeKm = estimateRemainingRangeKm(nextFuelRemainingL, device.fuelLPer100Km);
+      const rangeTxt = rangeKm != null ? ` (~${rangeKm} km left)` : '';
+      await this.createAndDispatchAlert(updatedDevice, {
+        type: lowFuelTrigger === 'critical' ? 'critical_fuel' : 'low_fuel',
+        severity: lowFuelTrigger === 'critical' ? 'critical' : 'warning',
+        lat: data.lat,
+        lon: data.lon,
+        speedKmh: data.speedKmh,
+        message:
+          lowFuelTrigger === 'critical'
+            ? `${device.name}: RESERVE FUEL (${remL} / ${nextFuelPct}%)${rangeTxt} — refill immediately!`
+            : `${device.name}: Low fuel (${remL} / ${nextFuelPct}%)${rangeTxt} — plan a refill.`,
         recordedAt,
       });
     }

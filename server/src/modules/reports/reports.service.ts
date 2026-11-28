@@ -4,6 +4,7 @@ import { and, asc, eq, gt, gte, lte } from 'drizzle-orm';
 import type { Database } from '../../db/database.js';
 import { alerts, positions, type Position } from '../../db/schema.js';
 import { DevicesService } from '../devices/devices.service.js';
+import { computeSegmentFuelL, type FuelProfileKey } from './fuel-model.js';
 
 export interface TripSegment {
   startTime: Date;
@@ -62,7 +63,7 @@ export class ReportsService {
   async getTrips(deviceId: number, from: Date, to: Date) {
     const { device } = await this.devicesService.findAccessible(deviceId, 'view');
     const pts = await this.loadRange(deviceId, from, to);
-    const trips = segmentTrips(pts, device.fuelLPer100Km, device.fuelPricePerLiter);
+    const trips = segmentTrips(pts, device.fuelLPer100Km, device.fuelPricePerLiter, device.fuelProfile);
     return { deviceId, from, to, tripCount: trips.length, trips };
   }
 
@@ -76,7 +77,7 @@ export class ReportsService {
   async getSummary(deviceId: number, from: Date, to: Date) {
     const { device } = await this.devicesService.findAccessible(deviceId, 'view');
     const pts = await this.loadRange(deviceId, from, to);
-    const trips = segmentTrips(pts, device.fuelLPer100Km, device.fuelPricePerLiter);
+    const trips = segmentTrips(pts, device.fuelLPer100Km, device.fuelPricePerLiter, device.fuelProfile);
     const stops = segmentStops(pts);
 
     const deviceAlerts = await this.db
@@ -88,7 +89,7 @@ export class ReportsService {
     const totalDriveMin = round2(trips.reduce((acc, t) => acc + t.durationMin, 0));
     const totalStopMin = round2(stops.reduce((acc, s) => acc + s.durationMin, 0));
     const maxSpeedKmh = pts.reduce((m, p) => Math.max(m, p.speedKmh), 0);
-    const estimatedFuelL = round2((totalDistanceKm / 100) * device.fuelLPer100Km);
+    const estimatedFuelL = round2(trips.reduce((acc, t) => acc + t.estimatedFuelL, 0));
     const estimatedFuelCost = round2(estimatedFuelL * device.fuelPricePerLiter);
 
     const alarmCounts: Record<string, number> = {};
@@ -160,7 +161,12 @@ export class ReportsService {
   }
 }
 
-export function segmentTrips(pts: Position[], fuelLPer100Km: number, fuelPricePerLiter: number): TripSegment[] {
+export function segmentTrips(
+  pts: Position[],
+  fuelLPer100Km: number,
+  fuelPricePerLiter: number,
+  fuelProfile?: FuelProfileKey | null,
+): TripSegment[] {
   if (pts.length < 2) return [];
   const trips: TripSegment[] = [];
   let current: Position[] = [];
@@ -175,7 +181,7 @@ export function segmentTrips(pts: Position[], fuelLPer100Km: number, fuelPricePe
     } else if (current.length > 0 && lastMovingAt) {
       const gapMin = (pt.recordedAt.getTime() - lastMovingAt.getTime()) / 60000;
       if (gapMin >= 3) {
-        const trip = finalizeTrip(current, fuelLPer100Km, fuelPricePerLiter);
+        const trip = finalizeTrip(current, fuelLPer100Km, fuelPricePerLiter, fuelProfile);
         if (trip) trips.push(trip);
         current = [];
         lastMovingAt = null;
@@ -185,23 +191,36 @@ export function segmentTrips(pts: Position[], fuelLPer100Km: number, fuelPricePe
     }
   }
   if (current.length >= 2) {
-    const trip = finalizeTrip(current, fuelLPer100Km, fuelPricePerLiter);
+    const trip = finalizeTrip(current, fuelLPer100Km, fuelPricePerLiter, fuelProfile);
     if (trip) trips.push(trip);
   }
   return trips;
 }
 
-function finalizeTrip(pts: Position[], fuelLPer100Km: number, fuelPricePerLiter: number): TripSegment | null {
+function finalizeTrip(
+  pts: Position[],
+  fuelLPer100Km: number,
+  fuelPricePerLiter: number,
+  fuelProfile?: FuelProfileKey | null,
+): TripSegment | null {
   if (pts.length < 2) return null;
   let distKm = 0;
   let maxSpeed = 0;
   let speedSum = 0;
+  let totalFuelL = 0;
 
   for (let i = 0; i < pts.length; i++) {
     maxSpeed = Math.max(maxSpeed, pts[i].speedKmh);
     speedSum += pts[i].speedKmh;
     if (i > 0) {
-      distKm += haversineKm(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+      const segDist = haversineKm(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+      distKm += segDist;
+      totalFuelL += computeSegmentFuelL(
+        pts[i - 1],
+        pts[i],
+        { baseLPer100Km: fuelLPer100Km, fuelProfile },
+        segDist,
+      );
     }
   }
 
@@ -209,7 +228,7 @@ function finalizeTrip(pts: Position[], fuelLPer100Km: number, fuelPricePerLiter:
   const last = pts[pts.length - 1];
   const durationMin = Math.max(0, (last.recordedAt.getTime() - first.recordedAt.getTime()) / 60000);
   const roundedDist = round2(distKm);
-  const fuelL = round2((roundedDist / 100) * fuelLPer100Km);
+  const fuelL = round2(totalFuelL);
   const fuelCost = round2(fuelL * fuelPricePerLiter);
 
   return {

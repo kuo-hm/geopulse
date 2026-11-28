@@ -54,8 +54,8 @@ const QuickControlsWidgetLayout = (
           >
             {props.deviceName}
           </Text>
-          <Text color="#9ca3af" maxLines={1} style={{ fontSize: 11 }}>
-            {props.online ? 'ONLINE · Tap command' : 'OFFLINE · Queued'}
+          <Text color="#9ca3af" maxLines={1} style={{ fontSize: 10 }}>
+            {props.summaryLine}
           </Text>
         </Column>
         <Spacer modifiers={[width(8)]} />
@@ -145,6 +145,7 @@ export const QuickControlsWidget = createWidget<QuickControlsWidgetProps>(
     armed: false,
     immobilized: false,
     online: false,
+    summaryLine: 'OFFLINE · Tap command',
   },
 );
 

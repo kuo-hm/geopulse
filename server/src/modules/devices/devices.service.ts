@@ -7,10 +7,17 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { EnvConfig } from '../../config/env.schema.js';
 import { isUniqueViolation, type Database } from '../../db/database.js';
-import { deviceShares, devices, users, type Device } from '../../db/schema.js';
+import { deviceShares, devices, fuelLogs, users, type Device } from '../../db/schema.js';
 import { MailService } from '../../mail/mail.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { VEHICLE_FUEL_PRESETS } from '../reports/fuel-model.js';
 import { DevicePolicy, type DeviceWithAccess } from './device.policy.js';
-import type { CreateDeviceInput, CreateShareInput, UpdateDeviceInput } from './devices.schemas.js';
+import type {
+  CreateDeviceInput,
+  CreateShareInput,
+  LogFuelInput,
+  UpdateDeviceInput,
+} from './devices.schemas.js';
 
 @Injectable()
 export class DevicesService {
@@ -21,6 +28,7 @@ export class DevicesService {
     private readonly authContext: AuthenticationContext,
     private readonly authorization: AuthorizationService,
     private readonly mail: MailService,
+    private readonly notifications: NotificationsService,
     config: ConfigService<EnvConfig, true>,
   ) {
     this.appUrl = config.get('APP_URL', { infer: true });
@@ -66,6 +74,8 @@ export class DevicesService {
           fuelLPer100Km: input.fuelLPer100Km,
           fuelPricePerLiter: input.fuelPricePerLiter,
           fuelTankCapacityL: input.fuelTankCapacityL,
+          fuelProfile: input.fuelProfile,
+          lowFuelThresholdPct: input.lowFuelThresholdPct,
         })
         .returning();
       return created;
@@ -102,13 +112,107 @@ export class DevicesService {
 
   async update(deviceId: number, input: UpdateDeviceInput): Promise<Device> {
     await this.findAccessible(deviceId, 'manage');
+    const patch: Partial<typeof devices.$inferInsert> = { ...input };
+    if (input.fuelProfile && input.fuelProfile !== 'custom') {
+      const spec = VEHICLE_FUEL_PRESETS[input.fuelProfile];
+      if (input.fuelTankCapacityL === undefined) patch.fuelTankCapacityL = spec.tankCapacityL;
+      if (input.fuelLPer100Km === undefined) patch.fuelLPer100Km = spec.baseLPer100Km;
+    }
     const [updated] = await this.db
       .update(devices)
-      .set(input)
+      .set(patch)
       .where(eq(devices.id, deviceId))
       .returning();
     if (!updated) throw new NotFoundException('Device not found');
+    this.notifications.broadcastDeviceSettings(updated);
     return updated;
+  }
+
+  async logFuel(deviceId: number, input: LogFuelInput) {
+    const user = this.authContext.requireUser();
+    const { device } = await this.findAccessible(deviceId, 'control');
+    const capacity = device.fuelTankCapacityL > 0 ? device.fuelTankCapacityL : 15.0;
+    const prevL = device.fuelRemainingL ?? ((device.fuelPct ?? 0) / 100) * capacity;
+
+    let nextL = prevL;
+    let litersAdded = 0;
+
+    if (input.mode === 'full_tank') {
+      nextL = capacity;
+      litersAdded = Math.max(0, Number((capacity - prevL).toFixed(2)));
+    } else if (input.mode === 'add_liters') {
+      if (input.liters == null || input.liters <= 0) {
+        throw new BadRequestException('Provide positive liters to add');
+      }
+      litersAdded = Number(input.liters.toFixed(2));
+      nextL = Math.min(capacity, prevL + litersAdded);
+    } else if (input.mode === 'set_level') {
+      if (input.liters != null) {
+        nextL = Math.min(capacity, Math.max(0, input.liters));
+      } else if (input.percent != null) {
+        nextL = Math.min(capacity, Math.max(0, (input.percent / 100) * capacity));
+      } else {
+        throw new BadRequestException('Provide liters or percent for set_level');
+      }
+      litersAdded = Number(Math.max(0, nextL - prevL).toFixed(2));
+    }
+
+    nextL = Number(nextL.toFixed(2));
+    const nextPct = Math.max(0, Math.min(100, Math.round((nextL / capacity) * 100)));
+    const pricePerLiter = input.pricePerLiter ?? device.fuelPricePerLiter;
+    const totalCost =
+      litersAdded > 0 ? Number((litersAdded * pricePerLiter).toFixed(2)) : null;
+
+    const criticalThreshold = Math.min(10, Math.floor(device.lowFuelThresholdPct / 2));
+    const nextAlertState: 'ok' | 'low' | 'critical' =
+      nextPct <= criticalThreshold
+        ? 'critical'
+        : nextPct <= device.lowFuelThresholdPct
+          ? 'low'
+          : 'ok';
+
+    const [updatedDevice] = await this.db
+      .update(devices)
+      .set({
+        fuelRemainingL: nextL,
+        fuelPct: nextPct,
+        fuelPricePerLiter: pricePerLiter,
+        lowFuelAlertState: nextAlertState,
+      })
+      .where(eq(devices.id, device.id))
+      .returning();
+
+    const [entry] = await this.db
+      .insert(fuelLogs)
+      .values({
+        deviceId: device.id,
+        userId: user.id,
+        eventType: input.mode,
+        litersAdded,
+        tankLevelAfterL: nextL,
+        pricePerLiter,
+        totalCost,
+        odometerKm: device.odometerKm,
+        note: input.note ?? null,
+      })
+      .returning();
+
+    if (updatedDevice) {
+      this.notifications.broadcastDeviceSettings(updatedDevice);
+    }
+
+    return { device: updatedDevice ?? device, log: entry };
+  }
+
+  async listFuelLogs(deviceId: number, limit = 30) {
+    await this.findAccessible(deviceId, 'view');
+    const items = await this.db
+      .select()
+      .from(fuelLogs)
+      .where(eq(fuelLogs.deviceId, deviceId))
+      .orderBy(desc(fuelLogs.recordedAt), desc(fuelLogs.id))
+      .limit(limit);
+    return { items };
   }
 
   async remove(deviceId: number): Promise<void> {

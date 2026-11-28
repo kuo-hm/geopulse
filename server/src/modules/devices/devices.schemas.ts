@@ -6,9 +6,11 @@ export const createDeviceSchema = z.object({
   plateNumber: z.string().trim().max(30).optional(),
   vehicleType: z.enum(['car', 'motorcycle', 'truck', 'van', 'asset']).default('car'),
   simNumber: z.string().trim().max(30).optional(),
-  fuelLPer100Km: z.number().positive().max(100).default(8.0),
+  fuelLPer100Km: z.number().positive().max(100).default(4.2),
   fuelPricePerLiter: z.number().positive().max(50).default(1.5),
-  fuelTankCapacityL: z.number().positive().max(2000).default(60.0),
+  fuelTankCapacityL: z.number().positive().max(2000).default(15.0),
+  fuelProfile: z.enum(['voge_cu525', 'motorcycle_generic', 'car_generic', 'custom']).default('voge_cu525'),
+  lowFuelThresholdPct: z.number().int().min(5).max(50).default(20),
 });
 export type CreateDeviceInput = z.infer<typeof createDeviceSchema>;
 
@@ -27,8 +29,19 @@ export const updateDeviceSchema = z.object({
   fuelLPer100Km: z.number().positive().max(100).optional(),
   fuelPricePerLiter: z.number().positive().max(50).optional(),
   fuelTankCapacityL: z.number().positive().max(2000).optional(),
+  fuelProfile: z.enum(['voge_cu525', 'motorcycle_generic', 'car_generic', 'custom']).optional(),
+  lowFuelThresholdPct: z.number().int().min(5).max(50).optional(),
 });
 export type UpdateDeviceInput = z.infer<typeof updateDeviceSchema>;
+
+export const logFuelSchema = z.object({
+  mode: z.enum(['full_tank', 'add_liters', 'set_level']),
+  liters: z.number().min(0).max(2000).optional(),
+  percent: z.number().min(0).max(100).optional(),
+  pricePerLiter: z.number().positive().max(50).optional(),
+  note: z.string().trim().max(200).optional(),
+});
+export type LogFuelInput = z.infer<typeof logFuelSchema>;
 
 export const createShareSchema = z.object({
   email: z.string().trim().email().toLowerCase().optional(),

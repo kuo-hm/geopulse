@@ -32,8 +32,22 @@ const VehicleTelemetryWidgetLayout = (
   const statusBg = isCritical ? '#4c0519' : isIdle ? '#451a03' : '#064e3b';
 
   const fuelProgress = Math.max(0, Math.min(1, props.fuelPct / 100));
+  const fuelColor =
+    props.lowFuelState === 'critical'
+      ? '#fb7185'
+      : props.lowFuelState === 'low'
+        ? '#fbbf24'
+        : '#22d3ee';
+  const fuelLabel =
+    props.fuelRemainingL != null
+      ? `FUEL ${props.fuelRemainingL.toFixed(1)}L (${props.fuelPct}%)${props.lowFuelState !== 'ok' ? ' · REFILL' : ''}`
+      : `FUEL ${props.fuelPct}%`;
   const batProgress = Math.max(0, Math.min(1, props.batteryPct / 100));
-  const batColor = props.batteryPct < 25 ? '#fbbf24' : '#34d399';
+  const batColor = props.bikePowerCut
+    ? '#fb7185'
+    : props.batteryPct < 25
+      ? '#fbbf24'
+      : '#34d399';
 
   return (
     <Column
@@ -55,8 +69,8 @@ const VehicleTelemetryWidgetLayout = (
           >
             {props.deviceName}
           </Text>
-          <Text color="#9ca3af" maxLines={1} style={{ fontSize: 11 }}>
-            {props.plateNumber}
+          <Text color="#9ca3af" maxLines={1} style={{ fontSize: 10 }}>
+            {`${props.accOn ? 'ACC ON' : 'PARKED'} · ${props.presetLabel} · ${props.plateNumber}`}
           </Text>
         </Column>
         <Spacer modifiers={[width(8)]} />
@@ -93,8 +107,14 @@ const VehicleTelemetryWidgetLayout = (
             SPEED
           </Text>
           <Spacer modifiers={[height(2)]} />
-          <Text color="#22d3ee" maxLines={1} style={{ fontSize: 22, fontWeight: 'bold' }}>
+          <Text color="#22d3ee" maxLines={1} style={{ fontSize: 20, fontWeight: 'bold' }}>
             {`${props.speedKmh} km/h`}
+          </Text>
+          <Spacer modifiers={[height(2)]} />
+          <Text color="#9ca3af" maxLines={1} style={{ fontSize: 10 }}>
+            {props.rangeKm != null
+              ? `~${props.rangeKm} km · ${Math.round(props.odometerKm)} odo`
+              : `${Math.round(props.odometerKm)} km odo`}
           </Text>
         </Column>
 
@@ -109,21 +129,25 @@ const VehicleTelemetryWidgetLayout = (
           ]}
         >
           <Row modifiers={[fillMaxWidth()]} verticalAlignment="center">
-            <Text color="#9ca3af" style={{ fontSize: 10 }}>
-              {`FUEL ${props.fuelPct}%`}
+            <Text color={fuelColor} maxLines={1} style={{ fontSize: 10, fontWeight: 'bold' }}>
+              {fuelLabel}
             </Text>
           </Row>
           <Spacer modifiers={[height(3)]} />
           <LinearProgressIndicator
             progress={fuelProgress}
-            color="#22d3ee"
+            color={fuelColor}
             trackColor="#27272a"
             modifiers={[fillMaxWidth(), height(5), cornerRadius(3)]}
           />
           <Spacer modifiers={[height(6)]} />
           <Row modifiers={[fillMaxWidth()]} verticalAlignment="center">
-            <Text color="#9ca3af" style={{ fontSize: 10 }}>
-              {`BAT ${props.batteryPct}%`}
+            <Text
+              color={props.bikePowerCut ? '#fb7185' : '#9ca3af'}
+              maxLines={1}
+              style={{ fontSize: 10 }}
+            >
+              {`${props.bikePowerLabel} · TRK ${props.batteryPct}%`}
             </Text>
           </Row>
           <Spacer modifiers={[height(3)]} />
@@ -165,7 +189,16 @@ export const VehicleTelemetryWidget = createWidget<VehicleTelemetryWidgetProps>(
     statusLabel: 'OFFLINE',
     speedKmh: 0,
     fuelPct: 0,
+    fuelRemainingL: null,
+    fuelTankCapacityL: 15,
+    rangeKm: null,
+    lowFuelState: 'ok',
     batteryPct: 100,
+    bikePowerLabel: '12V OK',
+    bikePowerCut: false,
+    accOn: false,
+    presetLabel: 'BALANCED',
+    odometerKm: 0,
     lastSeen: 'Waiting for sync',
     armed: false,
   },

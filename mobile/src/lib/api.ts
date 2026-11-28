@@ -58,6 +58,20 @@ export interface AuthResponse {
 
 export type TrackerPresetKey = 'max_tracking' | 'balanced' | 'battery_friendly';
 export type ActivePresetValue = TrackerPresetKey | 'custom';
+export type FuelProfileKey = 'voge_cu525' | 'motorcycle_generic' | 'car_generic' | 'custom';
+
+export interface ApiFuelLog {
+  id: number;
+  deviceId: number;
+  eventType: 'full_tank' | 'add_liters' | 'set_level';
+  litersAdded: number;
+  tankLevelAfterL: number;
+  pricePerLiter?: number | null;
+  totalCost?: number | null;
+  odometerKm: number;
+  note?: string | null;
+  recordedAt: string;
+}
 
 export interface ApiDevice {
   id: number;
@@ -80,6 +94,12 @@ export interface ApiDevice {
   armed?: boolean | null;
   fuelLPer100Km?: number | null;
   fuelPricePerLiter?: number | null;
+  fuelTankCapacityL?: number | null;
+  fuelProfile?: FuelProfileKey | null;
+  fuelRemainingL?: number | null;
+  lowFuelThresholdPct?: number | null;
+  lowFuelAlertState?: 'ok' | 'low' | 'critical' | null;
+  odometerKm?: number | null;
   overspeedKmh?: number | null;
   moveRadiusM?: number | null;
   sleepMode?: 'off' | 'time' | 'shock' | 'acc' | null;
@@ -399,12 +419,36 @@ class MobileApiClient {
       vehicleType?: 'car' | 'motorcycle' | 'truck' | 'van' | 'asset';
       overspeedKmh?: number;
       fuelLPer100Km?: number;
+      fuelPricePerLiter?: number;
+      fuelTankCapacityL?: number;
+      fuelProfile?: FuelProfileKey;
+      lowFuelThresholdPct?: number;
     },
   ) {
     return this.request<ApiDevice>(`/devices/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     });
+  }
+
+  logFuel(
+    deviceId: number,
+    payload: {
+      mode: 'full_tank' | 'add_liters' | 'set_level';
+      liters?: number;
+      percent?: number;
+      pricePerLiter?: number;
+      note?: string;
+    },
+  ) {
+    return this.request<{ device: ApiDevice; log: ApiFuelLog }>(`/devices/${deviceId}/fuel`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listFuelLogs(deviceId: number, limit = 30) {
+    return this.request<{ items: ApiFuelLog[] }>(`/devices/${deviceId}/fuel/logs?limit=${limit}`);
   }
 
   deleteDevice(id: number) {

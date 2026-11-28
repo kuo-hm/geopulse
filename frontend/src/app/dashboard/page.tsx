@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { PulseWaveLogo } from '@/components/brand-logo';
 import { CobanCommandModal } from '@/components/coban-command-modal';
+import { FuelModal } from '@/components/fuel-modal';
 import { TacticalMapControls } from '@/components/tactical-map-controls';
 import { VehicleMarker } from '@/components/vehicle-marker';
 import { api, type CobanCommandType } from '@/lib/api';
@@ -73,6 +74,7 @@ export default function DashboardCockpitPage() {
   const [confirmCutOilOpen, setConfirmCutOilOpen] = useState(false);
   const [commandsModalOpen, setCommandsModalOpen] = useState(false);
   const [commandsModalTab, setCommandsModalTab] = useState<'presets' | 'send' | 'history'>('presets');
+  const [fuelModalOpen, setFuelModalOpen] = useState(false);
   const [bindModalOpen, setBindModalOpen] = useState(false);
   const [newImei, setNewImei] = useState('');
   const [newName, setNewName] = useState('');
@@ -126,6 +128,14 @@ export default function DashboardCockpitPage() {
             externalVoltageV: d.externalVoltageV ?? null,
             externalPowerConnected: d.externalPowerConnected ?? null,
             fuelPct: Math.round(d.fuelPct ?? 0),
+            fuelRemainingL: d.fuelRemainingL ?? null,
+            fuelTankCapacityL: d.fuelTankCapacityL ?? 15,
+            fuelLPer100Km: d.fuelLPer100Km ?? 4.2,
+            fuelPricePerLiter: d.fuelPricePerLiter ?? 1.5,
+            fuelProfile: d.fuelProfile ?? 'voge_cu525',
+            lowFuelThresholdPct: d.lowFuelThresholdPct ?? 20,
+            lowFuelAlertState: d.lowFuelAlertState ?? 'ok',
+            odometerKm: d.odometerKm ?? 0,
             oilCut: Boolean(d.immobilized),
             armed: Boolean(d.armed),
             activePreset: d.activePreset ?? 'balanced',
@@ -649,11 +659,53 @@ export default function DashboardCockpitPage() {
 
             <button
               type="button"
+              onClick={() => setFuelModalOpen(true)}
+              className="mt-2.5 w-full cursor-pointer rounded-lg border border-zinc-800 bg-[#0d1015]/85 px-2.5 py-2 text-left transition hover:border-cyan-500/40"
+            >
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-zinc-300">
+                  FUEL ·{' '}
+                  <span
+                    className={`font-mono-tabular ${
+                      activeDevice.lowFuelAlertState === 'critical'
+                        ? 'text-rose-400'
+                        : activeDevice.lowFuelAlertState === 'low'
+                          ? 'text-amber-300'
+                          : 'text-cyan-300'
+                    }`}
+                  >
+                    {activeDevice.fuelRemainingL != null
+                      ? `${activeDevice.fuelRemainingL.toFixed(1)}L / ${activeDevice.fuelTankCapacityL ?? 15}L (${activeDevice.fuelPct}%)`
+                      : `${activeDevice.fuelPct}% · Set tank`}
+                  </span>
+                </span>
+                <span className="font-mono-tabular text-[10px] text-zinc-400">
+                  {activeDevice.fuelRemainingL != null && (activeDevice.fuelLPer100Km ?? 4.2) > 0
+                    ? `~${Math.round((activeDevice.fuelRemainingL / (activeDevice.fuelLPer100Km ?? 4.2)) * 100)} km`
+                    : 'Refill'}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className={`h-full ${
+                    activeDevice.lowFuelAlertState === 'critical'
+                      ? 'bg-rose-500'
+                      : activeDevice.lowFuelAlertState === 'low'
+                        ? 'bg-amber-400'
+                        : 'bg-cyan-400'
+                  }`}
+                  style={{ width: `${Math.max(0, Math.min(100, activeDevice.fuelPct))}%` }}
+                />
+              </div>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setCommandsModalTab('presets');
                 setCommandsModalOpen(true);
               }}
-              className="mt-2.5 flex w-full cursor-pointer items-center justify-between rounded-lg border border-zinc-800 bg-[#0d1015]/80 px-2.5 py-1.5 text-[11px] transition hover:border-cyan-500/40"
+              className="mt-2 flex w-full cursor-pointer items-center justify-between rounded-lg border border-zinc-800 bg-[#0d1015]/80 px-2.5 py-1.5 text-[11px] transition hover:border-cyan-500/40"
             >
               <span className="font-semibold uppercase tracking-wider text-cyan-300">
                 {(activeDevice.activePreset ?? 'balanced').replace('_', ' ')}
@@ -1067,6 +1119,10 @@ export default function DashboardCockpitPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {fuelModalOpen && activeDevice && (
+        <FuelModal device={activeDevice} onClose={() => setFuelModalOpen(false)} />
       )}
     </div>
   );

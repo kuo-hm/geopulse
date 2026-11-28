@@ -14,6 +14,7 @@ import {
   type ApiAlert,
   type ApiDevice,
   type ApiGeofence,
+  type FuelProfileKey,
 } from '../lib/api';
 import {
   clearSessionTokens,
@@ -71,6 +72,13 @@ export interface VehicleTelemetry {
   lastStatusAt?: string | null;
   settingsSyncedAt?: string | null;
   fuelLPer100Km?: number | null;
+  fuelPricePerLiter?: number | null;
+  fuelTankCapacityL?: number | null;
+  fuelProfile?: FuelProfileKey | null;
+  fuelRemainingL?: number | null;
+  lowFuelThresholdPct?: number | null;
+  lowFuelAlertState?: 'ok' | 'low' | 'critical' | null;
+  odometerKm?: number | null;
   lastSeenAt?: string | null;
   trail: { latitude: number; longitude: number }[];
 }
@@ -110,7 +118,14 @@ function mapApiDevice(d: ApiDevice): VehicleTelemetry {
     lastStatusRaw: d.lastStatusRaw ?? null,
     lastStatusAt: d.lastStatusAt ?? null,
     settingsSyncedAt: d.settingsSyncedAt ?? null,
-    fuelLPer100Km: d.fuelLPer100Km,
+    fuelLPer100Km: d.fuelLPer100Km ?? 4.2,
+    fuelPricePerLiter: d.fuelPricePerLiter ?? 1.5,
+    fuelTankCapacityL: d.fuelTankCapacityL ?? 15.0,
+    fuelProfile: d.fuelProfile ?? 'voge_cu525',
+    fuelRemainingL: d.fuelRemainingL ?? null,
+    lowFuelThresholdPct: d.lowFuelThresholdPct ?? 20,
+    lowFuelAlertState: d.lowFuelAlertState ?? 'ok',
+    odometerKm: d.odometerKm ?? 0,
     lastSeenAt: d.lastSeenAt,
     trail: d.lastLat != null && d.lastLon != null ? [{ latitude: lat, longitude: lng }] : [],
   };
@@ -246,6 +261,20 @@ export function TelemetryProvider({ children }: { children: React.ReactNode }) {
                   payload.externalPowerConnected !== undefined
                     ? payload.externalPowerConnected
                     : d.externalPowerConnected,
+                fuelRemainingL:
+                  payload.fuelRemainingL !== undefined
+                    ? payload.fuelRemainingL
+                    : d.fuelRemainingL,
+                fuelTankCapacityL:
+                  payload.fuelTankCapacityL !== undefined
+                    ? payload.fuelTankCapacityL
+                    : d.fuelTankCapacityL,
+                lowFuelAlertState:
+                  payload.lowFuelAlertState !== undefined
+                    ? payload.lowFuelAlertState
+                    : d.lowFuelAlertState,
+                odometerKm:
+                  payload.odometerKm !== undefined ? payload.odometerKm : d.odometerKm,
                 fuelPct:
                   payload.fuelPct != null
                     ? Math.round(payload.fuelPct)
@@ -278,10 +307,16 @@ export function TelemetryProvider({ children }: { children: React.ReactNode }) {
           setLastEventText(`${payload.frameType.toUpperCase()} frame received`);
         },
         onDeviceSettings: (payload) => {
-          const { deviceId, ...patch } = payload;
-          setDevices((prev) =>
-            prev.map((d) => (d.id === deviceId ? { ...d, ...patch } : d)),
-          );
+          const { deviceId, fuelPct, ...patch } = payload;
+          setDevices((prev) => {
+            const next = prev.map((d) =>
+              d.id === deviceId
+                ? { ...d, ...patch, ...(fuelPct != null ? { fuelPct: Math.round(fuelPct) } : {}) }
+                : d,
+            );
+            void syncAllWidgets(next, activeDeviceIdRef.current, alertsRef.current);
+            return next;
+          });
         },
         onCommandResult: (payload) => {
           setLastEventText(

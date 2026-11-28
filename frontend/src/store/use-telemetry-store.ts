@@ -7,6 +7,7 @@ export type MarkerStyleMode = 'auto-3d' | 'motorcycle' | 'car' | 'truck' | 'arro
 export type MapLayerMode = 'dark' | 'satellite' | 'hybrid';
 export type TrackerPresetKey = 'max_tracking' | 'balanced' | 'battery_friendly';
 export type ActivePresetValue = TrackerPresetKey | 'custom';
+export type FuelProfileKey = 'voge_cu525' | 'motorcycle_generic' | 'car_generic' | 'custom';
 
 export interface VehicleTelemetry {
   id: number;
@@ -23,6 +24,14 @@ export interface VehicleTelemetry {
   externalVoltageV?: number | null;
   externalPowerConnected?: boolean | null;
   fuelPct: number;
+  fuelRemainingL?: number | null;
+  fuelTankCapacityL?: number | null;
+  fuelLPer100Km?: number | null;
+  fuelPricePerLiter?: number | null;
+  fuelProfile?: FuelProfileKey | null;
+  lowFuelThresholdPct?: number | null;
+  lowFuelAlertState?: 'ok' | 'low' | 'critical' | null;
+  odometerKm?: number | null;
   oilCut: boolean;
   armed: boolean;
   activePreset?: ActivePresetValue | null;
@@ -286,7 +295,11 @@ interface TelemetryState {
     batteryPct?: number;
     externalVoltageV?: number | null;
     externalPowerConnected?: boolean | null;
+    fuelRemainingL?: number | null;
+    fuelTankCapacityL?: number | null;
     fuelLevelPct?: number;
+    lowFuelAlertState?: 'ok' | 'low' | 'critical' | null;
+    odometerKm?: number | null;
   }) => void;
   setDeviceOnline: (deviceId: number, online: boolean) => void;
   setDeviceCommandState: (
@@ -313,6 +326,15 @@ interface TelemetryState {
         | 'lastStatusRaw'
         | 'lastStatusAt'
         | 'settingsSyncedAt'
+        | 'fuelProfile'
+        | 'fuelRemainingL'
+        | 'fuelTankCapacityL'
+        | 'fuelLPer100Km'
+        | 'fuelPricePerLiter'
+        | 'fuelPct'
+        | 'lowFuelThresholdPct'
+        | 'lowFuelAlertState'
+        | 'odometerKm'
       >
     >,
   ) => void;
@@ -418,6 +440,20 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
                 payload.externalPowerConnected !== undefined
                   ? payload.externalPowerConnected
                   : d.externalPowerConnected,
+              fuelRemainingL:
+                payload.fuelRemainingL !== undefined
+                  ? payload.fuelRemainingL
+                  : d.fuelRemainingL,
+              fuelTankCapacityL:
+                payload.fuelTankCapacityL !== undefined
+                  ? payload.fuelTankCapacityL
+                  : d.fuelTankCapacityL,
+              lowFuelAlertState:
+                payload.lowFuelAlertState !== undefined
+                  ? payload.lowFuelAlertState
+                  : d.lowFuelAlertState,
+              odometerKm:
+                payload.odometerKm !== undefined ? payload.odometerKm : d.odometerKm,
               fuelPct:
                 payload.fuelLevelPct !== undefined
                   ? Math.round(payload.fuelLevelPct)
