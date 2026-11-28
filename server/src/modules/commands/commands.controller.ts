@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
@@ -47,5 +47,25 @@ export class CommandsController {
     @Query('after', { schema: z.coerce.number().int().positive().optional() }) after?: number,
   ) {
     return this.commands.list(id, limit, after);
+  }
+
+  @Post(':commandId/retry')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Retry a failed or cancelled command' })
+  retry(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('commandId', ParseIntPipe) commandId: number,
+  ) {
+    return this.commands.retry(id, commandId);
+  }
+
+  @Delete(':commandId')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Cancel a pending queued command' })
+  cancel(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('commandId', ParseIntPipe) commandId: number,
+  ) {
+    return this.commands.cancel(id, commandId);
   }
 }

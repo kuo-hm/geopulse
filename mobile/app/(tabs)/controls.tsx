@@ -32,6 +32,7 @@ export default function ControlsScreen() {
     ackAlert,
     ackAllAlerts,
     biometricCmdGuard,
+    lastEventText,
     setDeviceCommandPatch,
     applyDeviceSettingsPatch,
   } = useTelemetry();
@@ -43,6 +44,8 @@ export default function ControlsScreen() {
   const [applyingPreset, setApplyingPreset] = useState<TrackerPresetKey | null>(null);
   const [history, setHistory] = useState<ApiCommand[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [busyCmdId, setBusyCmdId] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (params.tab === 'alerts') setTab('alerts');
@@ -76,7 +79,41 @@ export default function ControlsScreen() {
     if (tab === 'history') {
       void loadHistory();
     }
-  }, [tab, loadHistory]);
+  }, [tab, loadHistory, lastEventText]);
+
+  useEffect(() => {
+    if (tab !== 'history') return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [tab]);
+
+  const handleRetryCommand = async (commandId: number) => {
+    if (!activeDevice) return;
+    setBusyCmdId(commandId);
+    try {
+      await api.retryCommand(activeDevice.id, commandId);
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      await loadHistory();
+    } catch (err) {
+      Alert.alert('Retry Failed', err instanceof Error ? err.message : 'Unable to retry');
+    } finally {
+      setBusyCmdId(null);
+    }
+  };
+
+  const handleCancelCommand = async (commandId: number) => {
+    if (!activeDevice) return;
+    setBusyCmdId(commandId);
+    try {
+      await api.cancelCommand(activeDevice.id, commandId);
+      await Haptics.selectionAsync();
+      await loadHistory();
+    } catch (err) {
+      Alert.alert('Cancel Failed', err instanceof Error ? err.message : 'Unable to cancel');
+    } finally {
+      setBusyCmdId(null);
+    }
+  };
 
   const getParamVal = (cmd: CommandDef, key: string, defaultValue: string) =>
     paramValues[cmd.type]?.[key] ?? defaultValue;
@@ -539,34 +576,79 @@ export default function ControlsScreen() {
 
           {loadingHistory ? <ActivityIndicator color={COLORS.cyan} /> : null}
 
-          {history.map((item) => (
-            <View key={item.id} style={styles.histCard}>
-              <View style={styles.histTop}>
-                <Text style={styles.histCmd}>{item.commandType.toUpperCase()}</Text>
-                <Text
-                  style={[
-                    styles.histStatus,
-                    {
-                      color:
-                        item.status === 'acked'
-                          ? COLORS.emerald
-                          : item.status === 'failed'
-                            ? COLORS.rose
-                            : COLORS.amber,
-                    },
-                  ]}
-                >
-                  {item.status.toUpperCase()}
-                </Text>
+          {history.map((item) => {
+            const remainingSec = item.expiresAt
+              ? Math.max(0, Math.ceil((new Date(item.expiresAt).getTime() - nowMs) / 1000))
+              : null;
+            return (
+              <View key={item.id} style={styles.histCard}>
+                <View style={styles.histTop}>
+                  <Text style={styles.histCmd}>
+                    #{item.id} {item.commandType.toUpperCase()}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.histStatus,
+                      {
+                        color:
+                          item.status === 'acked'
+                            ? COLORS.emerald
+                            : item.status === 'failed'
+                              ? COLORS.rose
+                              : item.status === 'cancelled'
+                                ? COLORS.textDim
+                                : item.status === 'sent'
+                                  ? COLORS.cyan
+                                  : COLORS.amber,
+                      },
+                    ]}
+                  >
+                    {item.status.toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={styles.histRaw}>{item.rawCommand}</Text>
+                {item.status === 'sent' && remainingSec !== null ? (
+                  <Text style={styles.histWait}>
+                    {remainingSec > 0
+                      ? `Waiting for tracker ACK · ${remainingSec}s left`
+                      : 'ACK window expired · finalizing timeout...'}
+                  </Text>
+                ) : null}
+                {item.status === 'pending' ? (
+                  <Text style={styles.histPending}>
+                    {item.dispatchedAt
+                      ? `Dispatching to TCP gateway${remainingSec != null ? ` · ${remainingSec}s` : ''}...`
+                      : 'Queued (device offline — sends on reconnect)'}
+                  </Text>
+                ) : null}
+                {item.responsePayload ? (
+                  <Text style={styles.histResp}>Ack: {item.responsePayload}</Text>
+                ) : null}
+                {item.errorMsg ? <Text style={styles.histErr}>{item.errorMsg}</Text> : null}
+                <View style={styles.histFooter}>
+                  <Text style={styles.alertTime}>{new Date(item.createdAt).toLocaleString()}</Text>
+                  {item.status === 'pending' ? (
+                    <Pressable
+                      disabled={busyCmdId === item.id}
+                      onPress={() => void handleCancelCommand(item.id)}
+                      style={styles.histActionBtn}
+                    >
+                      <Text style={styles.histCancelText}>Cancel</Text>
+                    </Pressable>
+                  ) : null}
+                  {item.status === 'failed' || item.status === 'cancelled' ? (
+                    <Pressable
+                      disabled={busyCmdId === item.id}
+                      onPress={() => void handleRetryCommand(item.id)}
+                      style={styles.histActionBtn}
+                    >
+                      <Text style={styles.histRetryText}>Retry</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
-              <Text style={styles.histRaw}>{item.rawCommand}</Text>
-              {item.responsePayload ? (
-                <Text style={styles.histResp}>Ack: {item.responsePayload}</Text>
-              ) : null}
-              {item.errorMsg ? <Text style={styles.histErr}>{item.errorMsg}</Text> : null}
-              <Text style={styles.alertTime}>{new Date(item.createdAt).toLocaleString()}</Text>
-            </View>
-          ))}
+            );
+          })}
         </ScrollView>
       ) : null}
     </SafeAreaView>
@@ -722,6 +804,24 @@ const styles = StyleSheet.create({
   histRaw: { color: COLORS.textMuted, fontSize: 11, fontFamily: MONO_FONT },
   histResp: { color: COLORS.emerald, fontSize: 11, fontFamily: MONO_FONT },
   histErr: { color: COLORS.rose, fontSize: 11 },
+  histWait: { color: COLORS.cyanBright, fontSize: 11, fontFamily: MONO_FONT },
+  histPending: { color: COLORS.amber, fontSize: 11, fontFamily: MONO_FONT },
+  histFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  histActionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  histRetryText: { color: COLORS.cyanBright, fontSize: 11, fontWeight: '700' },
+  histCancelText: { color: COLORS.rose, fontSize: 11, fontWeight: '700' },
   presetBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,

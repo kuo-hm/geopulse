@@ -73,9 +73,7 @@ func main() {
 	}
 
 	defaultInterval := strings.TrimSpace(os.Getenv("COBAN_DEFAULT_INTERVAL"))
-	if defaultInterval == "" {
-		defaultInterval = "30s"
-	} else if strings.EqualFold(defaultInterval, "off") || strings.EqualFold(defaultInterval, "none") {
+	if strings.EqualFold(defaultInterval, "off") || strings.EqualFold(defaultInterval, "none") {
 		defaultInterval = ""
 	}
 

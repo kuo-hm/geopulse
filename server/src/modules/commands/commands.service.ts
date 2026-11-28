@@ -1,9 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { AuthenticationContext } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, asc, desc, eq, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { Database } from '../../db/database.js';
-import { commands, devices, type Device } from '../../db/schema.js';
+import { commands, devices } from '../../db/schema.js';
 import { RedisService } from '../../redis/redis.service.js';
 import { DevicesService } from '../devices/devices.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -16,9 +23,39 @@ import {
 } from './presets.js';
 
 export const CHANNEL_COMMANDS = 'gps:commands';
+export const GATEWAY_DISPATCH_TIMEOUT_MS = 20_000;
+export const LOCATE_ACK_TIMEOUT_MS = 30_000;
+export const DEFAULT_ACK_TIMEOUT_MS = 120_000;
+export const SHORT_OFFLINE_EXPIRY_MS = 10 * 60_000;
+export const DEFAULT_OFFLINE_EXPIRY_MS = 24 * 60 * 60_000;
+
+const SUPERSEDABLE_SETTING_COMMANDS = new Set([
+  'set_interval',
+  'set_sleep',
+  'set_angle_upload',
+  'set_shock_sensitivity',
+  'set_low_voltage_alarm',
+  'set_overspeed',
+  'set_move',
+  'set_distance_tracking',
+  'set_timezone',
+]);
+
+export function getAckTimeoutMs(commandType: string): number {
+  return commandType === 'locate' ? LOCATE_ACK_TIMEOUT_MS : DEFAULT_ACK_TIMEOUT_MS;
+}
+
+export function getOfflineExpiryMs(commandType: string): number {
+  return commandType === 'locate' || commandType === 'query_status'
+    ? SHORT_OFFLINE_EXPIRY_MS
+    : DEFAULT_OFFLINE_EXPIRY_MS;
+}
 
 @Injectable()
-export class CommandsService {
+export class CommandsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(CommandsService.name);
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+
   constructor(
     @InjectDrizzle() private readonly db: Database,
     private readonly authContext: AuthenticationContext,
@@ -26,6 +63,22 @@ export class CommandsService {
     private readonly redis: RedisService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  onModuleInit() {
+    if (process.env.NODE_ENV === 'test') return;
+    this.sweepTimer = setInterval(() => {
+      void this.sweepTimeouts().catch((err: unknown) => {
+        this.logger.warn('Command timeout sweep error', { error: String(err) });
+      });
+    }, 15_000);
+  }
+
+  onModuleDestroy() {
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = null;
+    }
+  }
 
   async send(
     deviceId: number,
@@ -36,6 +89,33 @@ export class CommandsService {
     const { device } = await this.devicesService.findAccessible(deviceId, 'control');
     const rawCommand = buildCobanCommand(device.imei, input.commandType, input.params);
 
+    // Supersede any older pending setting command of the same type
+    if (SUPERSEDABLE_SETTING_COMMANDS.has(input.commandType)) {
+      const superseded = await this.db
+        .update(commands)
+        .set({ status: 'cancelled', errorMsg: 'Superseded by newer command' })
+        .where(
+          and(
+            eq(commands.deviceId, device.id),
+            eq(commands.commandType, input.commandType),
+            eq(commands.status, 'pending'),
+          ),
+        )
+        .returning({ id: commands.id });
+      for (const old of superseded) {
+        this.notifications.broadcastCommandResult(
+          device.ownerId,
+          device.id,
+          old.id,
+          'cancelled',
+          'Superseded by newer command',
+        );
+      }
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + getOfflineExpiryMs(input.commandType));
+
     const [cmd] = await this.db
       .insert(commands)
       .values({
@@ -45,6 +125,7 @@ export class CommandsService {
         params: input.params ?? null,
         rawCommand,
         status: 'pending',
+        expiresAt,
       })
       .returning();
 
@@ -65,16 +146,172 @@ export class CommandsService {
     }
 
     if (device.status === 'online') {
-      await this.publishToGateway(cmd.id, device.imei, input.commandType, rawCommand, input.params);
-      const [updated] = await this.db
+      const receivers = await this.publishToGateway(
+        cmd.id,
+        device.imei,
+        input.commandType,
+        rawCommand,
+        input.params,
+      );
+      if (receivers === 0) {
+        const errMsg = 'TCP gateway unavailable (no active subscriber)';
+        const [failed] = await this.db
+          .update(commands)
+          .set({ status: 'failed', errorMsg: errMsg })
+          .where(eq(commands.id, cmd.id))
+          .returning();
+        this.notifications.broadcastCommandResult(device.ownerId, device.id, cmd.id, 'failed', errMsg);
+        return failed ?? cmd;
+      }
+
+      const dispatchedAt = new Date();
+      const [dispatched] = await this.db
         .update(commands)
-        .set({ status: 'sent', sentAt: new Date() })
+        .set({
+          dispatchedAt,
+          expiresAt: new Date(dispatchedAt.getTime() + GATEWAY_DISPATCH_TIMEOUT_MS),
+        })
         .where(eq(commands.id, cmd.id))
         .returning();
-      return updated;
+      return dispatched ?? cmd;
     }
 
     return cmd;
+  }
+
+  async cancel(deviceId: number, commandId: number) {
+    const { device } = await this.devicesService.findAccessible(deviceId, 'control');
+    const [existing] = await this.db
+      .select()
+      .from(commands)
+      .where(and(eq(commands.id, commandId), eq(commands.deviceId, device.id)));
+    if (!existing) throw new NotFoundException('Command not found');
+    if (existing.status !== 'pending') {
+      throw new BadRequestException(`Cannot cancel command in "${existing.status}" state`);
+    }
+
+    const [updated] = await this.db
+      .update(commands)
+      .set({ status: 'cancelled', errorMsg: 'Cancelled by user' })
+      .where(eq(commands.id, existing.id))
+      .returning();
+
+    this.notifications.broadcastCommandResult(
+      device.ownerId,
+      device.id,
+      existing.id,
+      'cancelled',
+      'Cancelled by user',
+    );
+    return updated;
+  }
+
+  async retry(deviceId: number, commandId: number) {
+    const { device } = await this.devicesService.findAccessible(deviceId, 'control');
+    const [existing] = await this.db
+      .select()
+      .from(commands)
+      .where(and(eq(commands.id, commandId), eq(commands.deviceId, device.id)));
+    if (!existing) throw new NotFoundException('Command not found');
+    if (existing.status !== 'failed' && existing.status !== 'cancelled') {
+      throw new BadRequestException(`Only failed or cancelled commands can be retried`);
+    }
+
+    return this.send(deviceId, {
+      commandType: existing.commandType as SendCommandInput['commandType'],
+      params: (existing.params ?? undefined) as SendCommandInput['params'],
+    });
+  }
+
+  async sweepTimeouts(now = new Date()): Promise<{ gatewayTimedOut: number; ackTimedOut: number; offlineExpired: number }> {
+    const gatewayCutoff = new Date(now.getTime() - GATEWAY_DISPATCH_TIMEOUT_MS);
+
+    // 1. Dispatched to Redis Pub/Sub, but Go gateway never confirmed TCP delivery
+    const gwExpired = await this.db
+      .update(commands)
+      .set({ status: 'failed', errorMsg: 'Gateway delivery timeout (no TCP confirmation)' })
+      .where(
+        and(
+          eq(commands.status, 'pending'),
+          isNotNull(commands.dispatchedAt),
+          lt(commands.dispatchedAt, gatewayCutoff),
+        ),
+      )
+      .returning({ id: commands.id, deviceId: commands.deviceId });
+
+    // 2. Confirmed sent over TCP, but tracker never replied before expiresAt (or fallback 120s)
+    const fallbackAckCutoff = new Date(now.getTime() - DEFAULT_ACK_TIMEOUT_MS);
+    const ackExpiredByDeadline = await this.db
+      .update(commands)
+      .set({ status: 'failed', errorMsg: 'No response from tracker (ACK timeout)' })
+      .where(
+        and(
+          eq(commands.status, 'sent'),
+          isNotNull(commands.expiresAt),
+          lt(commands.expiresAt, now),
+        ),
+      )
+      .returning({ id: commands.id, deviceId: commands.deviceId });
+
+    const ackExpiredLegacy = await this.db
+      .update(commands)
+      .set({ status: 'failed', errorMsg: 'No response from tracker (ACK timeout)' })
+      .where(
+        and(
+          eq(commands.status, 'sent'),
+          isNull(commands.expiresAt),
+          isNotNull(commands.sentAt),
+          lt(commands.sentAt, fallbackAckCutoff),
+        ),
+      )
+      .returning({ id: commands.id, deviceId: commands.deviceId });
+
+    // 3. Queued while offline past expiresAt
+    const offlineExpired = await this.db
+      .update(commands)
+      .set({ status: 'failed', errorMsg: 'Expired while device offline' })
+      .where(
+        and(
+          eq(commands.status, 'pending'),
+          isNull(commands.dispatchedAt),
+          isNotNull(commands.expiresAt),
+          lt(commands.expiresAt, now),
+        ),
+      )
+      .returning({ id: commands.id, deviceId: commands.deviceId });
+
+    const allExpired: Array<{ id: number; deviceId: number; reason: string }> = [
+      ...gwExpired.map((r) => ({ ...r, reason: 'Gateway delivery timeout (no TCP confirmation)' })),
+      ...ackExpiredByDeadline.map((r) => ({ ...r, reason: 'No response from tracker (ACK timeout)' })),
+      ...ackExpiredLegacy.map((r) => ({ ...r, reason: 'No response from tracker (ACK timeout)' })),
+      ...offlineExpired.map((r) => ({ ...r, reason: 'Expired while device offline' })),
+    ];
+
+    if (allExpired.length > 0) {
+      const ownerCache = new Map<number, number>();
+      for (const item of allExpired) {
+        let ownerId = ownerCache.get(item.deviceId);
+        if (ownerId == null) {
+          const [dev] = await this.db
+            .select({ ownerId: devices.ownerId })
+            .from(devices)
+            .where(eq(devices.id, item.deviceId));
+          if (dev) {
+            ownerId = dev.ownerId;
+            ownerCache.set(item.deviceId, ownerId);
+          }
+        }
+        if (ownerId != null) {
+          this.notifications.broadcastCommandResult(ownerId, item.deviceId, item.id, 'failed', item.reason);
+        }
+      }
+    }
+
+    return {
+      gatewayTimedOut: gwExpired.length,
+      ackTimedOut: ackExpiredByDeadline.length + ackExpiredLegacy.length,
+      offlineExpired: offlineExpired.length,
+    };
   }
 
   async applyPreset(deviceId: number, presetKey: TrackerPresetKey) {
@@ -140,20 +377,54 @@ export class CommandsService {
   }
 
   async flushPendingForDevice(deviceId: number, imei: string): Promise<number> {
+    const now = new Date();
     const pending = await this.db
       .select()
       .from(commands)
       .where(and(eq(commands.deviceId, deviceId), eq(commands.status, 'pending')))
       .orderBy(asc(commands.id));
 
-    for (const cmd of pending) {
-      await this.publishToGateway(cmd.id, imei, cmd.commandType, cmd.rawCommand, cmd.params ?? undefined);
+    let flushed = 0;
+    for (let i = 0; i < pending.length; i++) {
+      const cmd = pending[i];
+      if (cmd.expiresAt && cmd.expiresAt < now) {
+        await this.db
+          .update(commands)
+          .set({ status: 'failed', errorMsg: 'Expired while device offline' })
+          .where(eq(commands.id, cmd.id));
+        continue;
+      }
+
+      const receivers = await this.publishToGateway(
+        cmd.id,
+        imei,
+        cmd.commandType,
+        cmd.rawCommand,
+        cmd.params ?? undefined,
+      );
+      if (receivers === 0) {
+        await this.db
+          .update(commands)
+          .set({ status: 'failed', errorMsg: 'TCP gateway unavailable (no active subscriber)' })
+          .where(eq(commands.id, cmd.id));
+        continue;
+      }
+
+      const dispatchedAt = new Date();
       await this.db
         .update(commands)
-        .set({ status: 'sent', sentAt: new Date() })
+        .set({
+          dispatchedAt,
+          expiresAt: new Date(dispatchedAt.getTime() + GATEWAY_DISPATCH_TIMEOUT_MS),
+        })
         .where(eq(commands.id, cmd.id));
+      flushed++;
+
+      if (i < pending.length - 1) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
     }
-    return pending.length;
+    return flushed;
   }
 
   private async publishToGateway(
@@ -162,8 +433,8 @@ export class CommandsService {
     commandType: string,
     rawCommand: string,
     params?: Record<string, unknown>,
-  ) {
-    await this.redis.client.publish(
+  ): Promise<number> {
+    return this.redis.client.publish(
       CHANNEL_COMMANDS,
       JSON.stringify({ commandId, imei, commandType, rawCommand, params }),
     );

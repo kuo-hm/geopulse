@@ -33,6 +33,19 @@ type DownlinkCommand struct {
 	RawCommand  string         `json:"rawCommand,omitempty"`
 }
 
+type deviceSession struct {
+	conn    net.Conn
+	writeMu sync.Mutex
+}
+
+func (ds *deviceSession) WriteFrame(data []byte) error {
+	ds.writeMu.Lock()
+	defer ds.writeMu.Unlock()
+	_ = ds.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	_, err := ds.conn.Write(data)
+	return err
+}
+
 type TCPServer struct {
 	addr            string
 	rdb             *redis.Client
@@ -41,7 +54,7 @@ type TCPServer struct {
 	defaultInterval string
 
 	mu       sync.RWMutex
-	sessions map[string]net.Conn
+	sessions map[string]*deviceSession
 	rawLogMu sync.Mutex
 }
 
@@ -58,7 +71,7 @@ func NewTCPServer(addr string, rdb *redis.Client, rawLogPath ...string) *TCPServ
 		addr:       addr,
 		rdb:        rdb,
 		rawLogPath: logPath,
-		sessions:   make(map[string]net.Conn),
+		sessions:   make(map[string]*deviceSession),
 	}
 }
 
@@ -92,11 +105,11 @@ func (s *TCPServer) Start(ctx context.Context) error {
 
 func (s *TCPServer) handleConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
+	sess := &deviceSession{conn: conn}
 	var currentIMEI string
 
 	defer func() {
-		if currentIMEI != "" {
-			s.unregister(currentIMEI, conn)
+		if currentIMEI != "" && s.unregister(currentIMEI, sess) {
 			s.publishStatus(ctx, currentIMEI, "offline")
 		}
 	}()
@@ -124,13 +137,13 @@ func (s *TCPServer) handleConn(ctx context.Context, conn net.Conn) {
 
 		if currentIMEI == "" || currentIMEI != frame.IMEI {
 			currentIMEI = frame.IMEI
-			s.register(currentIMEI, conn)
+			s.register(currentIMEI, sess)
 			s.publishStatus(ctx, currentIMEI, "online")
 			log.Printf("device online (%s) from %s", currentIMEI, conn.RemoteAddr().String())
 		}
 
 		if frame.Reply != "" {
-			if _, werr := conn.Write([]byte(frame.Reply)); werr != nil {
+			if werr := sess.WriteFrame([]byte(frame.Reply)); werr != nil {
 				log.Printf("write reply error (%s): %v", currentIMEI, werr)
 				return
 			}
@@ -138,7 +151,7 @@ func (s *TCPServer) handleConn(ctx context.Context, conn net.Conn) {
 
 		if frame.Type == coban.FrameTypeLogin && s.defaultInterval != "" {
 			if cmd, cerr := coban.BuildCommand(frame.IMEI, "set_interval", map[string]any{"interval": s.defaultInterval}); cerr == nil {
-				if _, werr := conn.Write([]byte(cmd)); werr != nil {
+				if werr := sess.WriteFrame([]byte(cmd)); werr != nil {
 					log.Printf("write auto-interval error (%s): %v", currentIMEI, werr)
 					return
 				}
@@ -184,18 +197,20 @@ func readCobanFrame(r *bufio.Reader) (string, error) {
 	}
 }
 
-func (s *TCPServer) register(imei string, conn net.Conn) {
+func (s *TCPServer) register(imei string, sess *deviceSession) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sessions[imei] = conn
+	s.sessions[imei] = sess
 }
 
-func (s *TCPServer) unregister(imei string, conn net.Conn) {
+func (s *TCPServer) unregister(imei string, sess *deviceSession) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if existing, ok := s.sessions[imei]; ok && existing == conn {
+	if existing, ok := s.sessions[imei]; ok && existing == sess {
 		delete(s.sessions, imei)
+		return true
 	}
+	return false
 }
 
 func (s *TCPServer) publishStatus(ctx context.Context, imei, status string) {
@@ -248,7 +263,7 @@ func (s *TCPServer) deliverCommand(ctx context.Context, cmd DownlinkCommand) {
 	}
 
 	s.mu.RLock()
-	conn, online := s.sessions[cmd.IMEI]
+	sess, online := s.sessions[cmd.IMEI]
 	s.mu.RUnlock()
 
 	if !online {
@@ -256,7 +271,7 @@ func (s *TCPServer) deliverCommand(ctx context.Context, cmd DownlinkCommand) {
 		return
 	}
 
-	if _, err := conn.Write([]byte(raw)); err != nil {
+	if err := sess.WriteFrame([]byte(raw)); err != nil {
 		s.publishCommandResult(ctx, cmd.CommandID, cmd.IMEI, "failed", err.Error())
 		return
 	}

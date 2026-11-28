@@ -152,12 +152,14 @@ export interface ApiCommand {
   deviceId: number;
   commandType: string;
   rawCommand: string;
-  status: 'pending' | 'sent' | 'acked' | 'failed';
+  status: 'pending' | 'sent' | 'acked' | 'failed' | 'cancelled';
   errorMsg?: string | null;
   responsePayload?: string | null;
   createdAt: string;
+  dispatchedAt?: string | null;
   sentAt?: string | null;
   ackedAt?: string | null;
+  expiresAt?: string | null;
 }
 
 class ApiClient {
@@ -327,6 +329,18 @@ class ApiClient {
     return this.request<{ items: ApiCommand[]; nextCursor: number | null }>(
       `/devices/${deviceId}/commands?limit=${limit}`,
     );
+  }
+
+  retryCommand(deviceId: number, commandId: number) {
+    return this.request<ApiCommand>(`/devices/${deviceId}/commands/${commandId}/retry`, {
+      method: 'POST',
+    });
+  }
+
+  cancelCommand(deviceId: number, commandId: number) {
+    return this.request<ApiCommand>(`/devices/${deviceId}/commands/${commandId}`, {
+      method: 'DELETE',
+    });
   }
 
   listGeofences() {

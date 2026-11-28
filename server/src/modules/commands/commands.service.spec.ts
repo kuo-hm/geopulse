@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { buildCobanCommand, buildDeviceSettingsPatch } from './commands.service.js';
+import {
+  buildCobanCommand,
+  buildDeviceSettingsPatch,
+  DEFAULT_ACK_TIMEOUT_MS,
+  DEFAULT_OFFLINE_EXPIRY_MS,
+  getAckTimeoutMs,
+  getOfflineExpiryMs,
+  LOCATE_ACK_TIMEOUT_MS,
+  SHORT_OFFLINE_EXPIRY_MS,
+} from './commands.service.js';
 import { normalizeSleepMode, parseIntervalToSeconds, TRACKER_PRESETS } from './presets.js';
 
 describe('buildCobanCommand', () => {
@@ -53,5 +62,11 @@ describe('buildCobanCommand', () => {
     expect(patch.reportIntervalS).toBe(300);
     expect(patch.activePreset).toBe('custom');
     expect(patch.settingsSyncedAt).toBeNull();
+
+    expect(getAckTimeoutMs('locate')).toBe(LOCATE_ACK_TIMEOUT_MS);
+    expect(getAckTimeoutMs('set_interval')).toBe(DEFAULT_ACK_TIMEOUT_MS);
+    expect(getOfflineExpiryMs('locate')).toBe(SHORT_OFFLINE_EXPIRY_MS);
+    expect(getOfflineExpiryMs('query_status')).toBe(SHORT_OFFLINE_EXPIRY_MS);
+    expect(getOfflineExpiryMs('cut_oil')).toBe(DEFAULT_OFFLINE_EXPIRY_MS);
   });
 });

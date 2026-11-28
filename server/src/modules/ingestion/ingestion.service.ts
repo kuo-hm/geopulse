@@ -1,13 +1,13 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, notInArray, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Database } from '../../db/database.js';
 import { alerts, commands, devices, positions, type Device } from '../../db/schema.js';
 import { RedisService } from '../../redis/redis.service.js';
-import { CommandsService } from '../commands/commands.service.js';
+import { CommandsService, getAckTimeoutMs } from '../commands/commands.service.js';
 import { GeofencesService } from '../geofences/geofences.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { haversineKm } from '../reports/reports.service.js';
@@ -360,9 +360,9 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
       .where(
         and(
           eq(commands.deviceId, device.id),
-          eq(commands.status, 'sent'),
+          inArray(commands.status, ['sent', 'pending']),
           inArray(commands.commandType, commandTypes),
-          gte(commands.sentAt, cutoff),
+          or(gte(commands.sentAt, cutoff), gte(commands.dispatchedAt, cutoff)),
         ),
       )
       .orderBy(desc(commands.id))
@@ -398,14 +398,45 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
     const commandId = Number(map.commandId);
     if (!Number.isInteger(commandId) || commandId <= 0) return;
     const status = (map.status as 'pending' | 'sent' | 'acked' | 'failed') || 'sent';
+    const [existing] = await this.db.select().from(commands).where(eq(commands.id, commandId));
+    if (!existing) return;
+    if (existing.status === 'acked' || existing.status === 'failed' || existing.status === 'cancelled') {
+      return;
+    }
+
+    const now = new Date();
+    const patch: Partial<typeof commands.$inferInsert> = {
+      status,
+      errorMsg: map.errorMsg || null,
+    };
+    if (status === 'sent') {
+      patch.sentAt = now;
+      patch.expiresAt = new Date(now.getTime() + getAckTimeoutMs(existing.commandType));
+    } else if (status === 'pending' && map.errorMsg === 'device offline') {
+      patch.dispatchedAt = null;
+    }
+
     const [updated] = await this.db
       .update(commands)
-      .set({ status, errorMsg: map.errorMsg || null, sentAt: status === 'sent' ? new Date() : undefined })
-      .where(eq(commands.id, commandId))
+      .set(patch)
+      .where(
+        and(
+          eq(commands.id, commandId),
+          notInArray(commands.status, ['acked', 'failed', 'cancelled']),
+        ),
+      )
       .returning();
+
     if (updated) {
       const [device] = await this.db.select().from(devices).where(eq(devices.id, updated.deviceId));
       if (device) {
+        if (status === 'pending' && map.errorMsg === 'device offline' && device.status === 'online') {
+          await this.db
+            .update(devices)
+            .set({ status: 'offline' })
+            .where(eq(devices.id, device.id));
+          this.notifications.broadcastDeviceStatus(device.ownerId, device.id, device.imei, 'offline');
+        }
         this.notifications.broadcastCommandResult(device.ownerId, device.id, updated.id, status, map.errorMsg);
       }
     }

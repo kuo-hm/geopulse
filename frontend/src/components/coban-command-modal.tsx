@@ -397,6 +397,7 @@ const STATUS_BADGE: Record<ApiCommand['status'], string> = {
   sent: 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300',
   acked: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
   failed: 'border-rose-500/35 bg-rose-500/10 text-rose-300',
+  cancelled: 'border-zinc-700 bg-zinc-800/70 text-zinc-400',
 };
 
 export function CobanCommandModal({
@@ -417,6 +418,14 @@ export function CobanCommandModal({
   const [presetMessage, setPresetMessage] = useState<string | null>(null);
   const [history, setHistory] = useState<ApiCommand[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [busyCmdId, setBusyCmdId] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (tab !== 'history') return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [tab]);
 
   const loadHistory = useCallback(() => {
     setLoadingHistory(true);
@@ -488,6 +497,26 @@ export function CobanCommandModal({
       setPresetMessage(err instanceof Error ? err.message : 'Failed to apply preset');
     } finally {
       setApplyingPreset(null);
+    }
+  };
+
+  const handleRetryCommand = async (commandId: number) => {
+    setBusyCmdId(commandId);
+    try {
+      await api.retryCommand(deviceId, commandId);
+      loadHistory();
+    } finally {
+      setBusyCmdId(null);
+    }
+  };
+
+  const handleCancelCommand = async (commandId: number) => {
+    setBusyCmdId(commandId);
+    try {
+      await api.cancelCommand(deviceId, commandId);
+      loadHistory();
+    } finally {
+      setBusyCmdId(null);
     }
   };
 
@@ -836,7 +865,11 @@ export function CobanCommandModal({
                 No commands sent to this device yet.
               </div>
             ) : (
-              history.map((item) => (
+              history.map((item) => {
+                const remainingSec = item.expiresAt
+                  ? Math.max(0, Math.ceil((new Date(item.expiresAt).getTime() - nowMs) / 1000))
+                  : null;
+                return (
                 <div
                   key={item.id}
                   className="rounded-xl border border-zinc-800 bg-[#0d1015] p-3 text-xs"
@@ -852,14 +885,50 @@ export function CobanCommandModal({
                         {item.status}
                       </span>
                     </div>
-                    <span className="font-mono-tabular text-[11px] text-zinc-500">
-                      {new Date(item.sentAt ?? item.createdAt).toLocaleString()}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {item.status === 'pending' && (
+                        <button
+                          type="button"
+                          disabled={busyCmdId === item.id}
+                          onClick={() => void handleCancelCommand(item.id)}
+                          className="cursor-pointer rounded border border-zinc-700 bg-zinc-800/80 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 hover:border-rose-500/50 hover:text-rose-300 disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      {(item.status === 'failed' || item.status === 'cancelled') && (
+                        <button
+                          type="button"
+                          disabled={busyCmdId === item.id}
+                          onClick={() => void handleRetryCommand(item.id)}
+                          className="cursor-pointer rounded border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
+                        >
+                          Retry
+                        </button>
+                      )}
+                      <span className="font-mono-tabular text-[11px] text-zinc-500">
+                        {new Date(item.sentAt ?? item.createdAt).toLocaleString()}
+                      </span>
+                    </div>
                   </div>
                   <div className="mt-1.5 text-[11px] text-zinc-400">
                     <span className="text-zinc-500">Sent:</span>{' '}
                     <code className="font-mono-tabular text-zinc-200">{item.rawCommand}</code>
                   </div>
+                  {item.status === 'sent' && remainingSec !== null && (
+                    <div className="mt-1 text-[11px] text-cyan-300/90">
+                      {remainingSec > 0
+                        ? `Waiting for tracker ACK · ${remainingSec}s left`
+                        : 'ACK window expired · finalizing timeout...'}
+                    </div>
+                  )}
+                  {item.status === 'pending' && (
+                    <div className="mt-1 text-[11px] text-amber-300/90">
+                      {item.dispatchedAt
+                        ? `Dispatching to TCP gateway${remainingSec != null ? ` · ${remainingSec}s` : ''}...`
+                        : 'Queued (device offline — sends on reconnect)'}
+                    </div>
+                  )}
                   {item.responsePayload && (
                     <div className="mt-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-200">
                       <span className="text-emerald-400">Response:</span>{' '}
@@ -873,11 +942,12 @@ export function CobanCommandModal({
                   )}
                   {item.errorMsg && (
                     <div className="mt-1 rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300">
-                      Error: {item.errorMsg}
+                      {item.status === 'cancelled' ? item.errorMsg : `Error: ${item.errorMsg}`}
                     </div>
                   )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
