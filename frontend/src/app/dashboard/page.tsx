@@ -134,6 +134,7 @@ export default function DashboardCockpitPage() {
             fuelLPer100Km: d.fuelLPer100Km ?? 4.2,
             fuelPricePerLiter: d.fuelPricePerLiter ?? 1.5,
             fuelProfile: d.fuelProfile ?? 'voge_cu525',
+            riderCargoKg: d.riderCargoKg ?? 145,
             lowFuelThresholdPct: d.lowFuelThresholdPct ?? 20,
             lowFuelAlertState: d.lowFuelAlertState ?? 'ok',
             odometerKm: d.odometerKm ?? 0,

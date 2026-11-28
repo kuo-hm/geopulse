@@ -19,8 +19,8 @@ export const VEHICLE_FUEL_PRESETS: Record<Exclude<FuelProfileKey, 'custom'>, Fue
     tankCapacityL: 15.0,
     baseLPer100Km: 4.2,
     idleLPerHour: 0.45,
-    totalMassKg: 268, // 188kg wet bike + ~80kg rider
-    aeroFactor: 1.0,
+    totalMassKg: 333, // 188kg wet bike + 130kg rider + 15kg bags
+    aeroFactor: 1.05,
   },
   motorcycle_generic: {
     key: 'motorcycle_generic',
@@ -54,6 +54,7 @@ export interface FuelPoint {
 export interface FuelEstimateConfig {
   baseLPer100Km: number;
   fuelProfile?: FuelProfileKey | null;
+  riderCargoKg?: number | null;
 }
 
 /**
@@ -74,14 +75,23 @@ export function speedConsumptionMultiplier(speedKmh: number, aeroFactor = 1.0): 
 export function resolveFuelProfileSpec(
   profileKey: FuelProfileKey | null | undefined,
   baseLPer100Km: number,
-): { idleLPerHour: number; totalMassKg: number; aeroFactor: number; baseLPer100Km: number } {
+  riderCargoKg?: number | null,
+): { idleLPerHour: number; totalMassKg: number; aeroFactor: number; baseLPer100Km: number; loadMult: number } {
   const preset =
     profileKey && profileKey !== 'custom' ? VEHICLE_FUEL_PRESETS[profileKey] : undefined;
+  const isMoto = profileKey === 'voge_cu525' || profileKey === 'motorcycle_generic' || baseLPer100Km <= 5.5;
+  const dryCurbKg = isMoto ? 188 : 1370;
+  const effectiveRiderKg = riderCargoKg != null && riderCargoKg >= 0 ? riderCargoKg : 145;
+  const totalMassKg = riderCargoKg != null ? dryCurbKg + effectiveRiderKg : (preset?.totalMassKg ?? dryCurbKg + effectiveRiderKg);
+  // Extra rolling resistance above standard 80kg homologation rider (~0.4% per 10kg on a motorcycle)
+  const extraKg = Math.max(0, effectiveRiderKg - 80);
+  const loadMult = isMoto ? 1 + (extraKg / 10) * 0.004 : 1 + (extraKg / 100) * 0.01;
   return {
-    idleLPerHour: preset?.idleLPerHour ?? (baseLPer100Km <= 5.5 ? 0.45 : 0.75),
-    totalMassKg: preset?.totalMassKg ?? (baseLPer100Km <= 5.5 ? 268 : 1400),
+    idleLPerHour: preset?.idleLPerHour ?? (isMoto ? 0.45 : 0.75),
+    totalMassKg,
     aeroFactor: preset?.aeroFactor ?? 1.0,
     baseLPer100Km: baseLPer100Km > 0 ? baseLPer100Km : (preset?.baseLPer100Km ?? 4.2),
+    loadMult,
   };
 }
 
@@ -100,7 +110,7 @@ export function computeSegmentFuelL(
     return 0;
   }
 
-  const spec = resolveFuelProfileSpec(config.fuelProfile, config.baseLPer100Km);
+  const spec = resolveFuelProfileSpec(config.fuelProfile, config.baseLPer100Km, config.riderCargoKg);
   const avgSpeed = (Math.max(0, prev.speedKmh) + Math.max(0, curr.speedKmh)) / 2;
 
   // 1. Idling burn when ignition is ON and vehicle is stationary
@@ -117,9 +127,9 @@ export function computeSegmentFuelL(
     return 0;
   }
 
-  // 2. Base distance + speed/aerodynamic drag
+  // 2. Base distance + speed/aerodynamic drag + rider/cargo rolling load
   const speedMult = speedConsumptionMultiplier(avgSpeed, spec.aeroFactor);
-  let fuelL = (distanceKm / 100) * spec.baseLPer100Km * speedMult;
+  let fuelL = (distanceKm / 100) * spec.baseLPer100Km * speedMult * spec.loadMult;
 
   // 3. Acceleration kinetic energy penalty (only positive accel >= 1.0 m/s^2)
   const v1 = Math.max(0, prev.speedKmh) / 3.6;

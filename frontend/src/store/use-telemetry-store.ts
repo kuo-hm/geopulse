@@ -29,6 +29,7 @@ export interface VehicleTelemetry {
   fuelLPer100Km?: number | null;
   fuelPricePerLiter?: number | null;
   fuelProfile?: FuelProfileKey | null;
+  riderCargoKg?: number | null;
   lowFuelThresholdPct?: number | null;
   lowFuelAlertState?: 'ok' | 'low' | 'critical' | null;
   odometerKm?: number | null;
@@ -327,6 +328,7 @@ interface TelemetryState {
         | 'lastStatusAt'
         | 'settingsSyncedAt'
         | 'fuelProfile'
+        | 'riderCargoKg'
         | 'fuelRemainingL'
         | 'fuelTankCapacityL'
         | 'fuelLPer100Km'

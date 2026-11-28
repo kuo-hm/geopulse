@@ -85,6 +85,7 @@ export const devices = pgTable(
       .$type<'voge_cu525' | 'motorcycle_generic' | 'car_generic' | 'custom'>()
       .notNull()
       .default('voge_cu525'),
+    riderCargoKg: integer('rider_cargo_kg').notNull().default(145),
     fuelRemainingL: doublePrecision('fuel_remaining_l'),
     lowFuelThresholdPct: integer('low_fuel_threshold_pct').notNull().default(20),
     lowFuelAlertState: text('low_fuel_alert_state')

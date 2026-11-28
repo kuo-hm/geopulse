@@ -85,6 +85,7 @@ export function connectTelemetrySocket(token: string, activeDeviceId: number): S
       lastStatusAt?: string | null;
       settingsSyncedAt?: string | null;
       fuelProfile?: 'voge_cu525' | 'motorcycle_generic' | 'car_generic' | 'custom';
+      riderCargoKg?: number;
       fuelRemainingL?: number | null;
       fuelTankCapacityL?: number;
       fuelLPer100Km?: number;

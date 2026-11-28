@@ -78,6 +78,7 @@ export class NotificationsService {
       lastStatusAt: device.lastStatusAt,
       settingsSyncedAt: device.settingsSyncedAt,
       fuelProfile: device.fuelProfile,
+      riderCargoKg: device.riderCargoKg,
       fuelRemainingL: device.fuelRemainingL,
       fuelTankCapacityL: device.fuelTankCapacityL,
       fuelLPer100Km: device.fuelLPer100Km,

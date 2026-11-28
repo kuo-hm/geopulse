@@ -75,6 +75,7 @@ export class DevicesService {
           fuelPricePerLiter: input.fuelPricePerLiter,
           fuelTankCapacityL: input.fuelTankCapacityL,
           fuelProfile: input.fuelProfile,
+          riderCargoKg: input.riderCargoKg,
           lowFuelThresholdPct: input.lowFuelThresholdPct,
         })
         .returning();

@@ -211,16 +211,21 @@ export default function CockpitScreen() {
         fuelProfile: 'voge_cu525',
         fuelTankCapacityL: 15,
         fuelLPer100Km: 4.2,
+        riderCargoKg: activeDevice.riderCargoKg ?? 145,
         lowFuelThresholdPct: threshold,
       });
       applyDeviceSettingsPatch(activeDevice.id, {
         fuelProfile: updated.fuelProfile ?? 'voge_cu525',
         fuelTankCapacityL: updated.fuelTankCapacityL ?? 15,
         fuelLPer100Km: updated.fuelLPer100Km ?? 4.2,
+        riderCargoKg: updated.riderCargoKg ?? 145,
         lowFuelThresholdPct: updated.lowFuelThresholdPct ?? threshold,
       });
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert('Voge CU525 Applied', `15.0L tank · 4.2 L/100km · Low alert at ${threshold}%`);
+      Alert.alert(
+        'Voge CU525 Applied',
+        `15.0L tank · 4.2 L/100km · ${updated.riderCargoKg ?? 145}kg load · Low alert ${threshold}%`,
+      );
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to save specs');
     } finally {

@@ -63,7 +63,13 @@ export class ReportsService {
   async getTrips(deviceId: number, from: Date, to: Date) {
     const { device } = await this.devicesService.findAccessible(deviceId, 'view');
     const pts = await this.loadRange(deviceId, from, to);
-    const trips = segmentTrips(pts, device.fuelLPer100Km, device.fuelPricePerLiter, device.fuelProfile);
+    const trips = segmentTrips(
+      pts,
+      device.fuelLPer100Km,
+      device.fuelPricePerLiter,
+      device.fuelProfile,
+      device.riderCargoKg,
+    );
     return { deviceId, from, to, tripCount: trips.length, trips };
   }
 
@@ -77,7 +83,13 @@ export class ReportsService {
   async getSummary(deviceId: number, from: Date, to: Date) {
     const { device } = await this.devicesService.findAccessible(deviceId, 'view');
     const pts = await this.loadRange(deviceId, from, to);
-    const trips = segmentTrips(pts, device.fuelLPer100Km, device.fuelPricePerLiter, device.fuelProfile);
+    const trips = segmentTrips(
+      pts,
+      device.fuelLPer100Km,
+      device.fuelPricePerLiter,
+      device.fuelProfile,
+      device.riderCargoKg,
+    );
     const stops = segmentStops(pts);
 
     const deviceAlerts = await this.db
@@ -166,6 +178,7 @@ export function segmentTrips(
   fuelLPer100Km: number,
   fuelPricePerLiter: number,
   fuelProfile?: FuelProfileKey | null,
+  riderCargoKg?: number | null,
 ): TripSegment[] {
   if (pts.length < 2) return [];
   const trips: TripSegment[] = [];
@@ -181,7 +194,7 @@ export function segmentTrips(
     } else if (current.length > 0 && lastMovingAt) {
       const gapMin = (pt.recordedAt.getTime() - lastMovingAt.getTime()) / 60000;
       if (gapMin >= 3) {
-        const trip = finalizeTrip(current, fuelLPer100Km, fuelPricePerLiter, fuelProfile);
+        const trip = finalizeTrip(current, fuelLPer100Km, fuelPricePerLiter, fuelProfile, riderCargoKg);
         if (trip) trips.push(trip);
         current = [];
         lastMovingAt = null;
@@ -191,7 +204,7 @@ export function segmentTrips(
     }
   }
   if (current.length >= 2) {
-    const trip = finalizeTrip(current, fuelLPer100Km, fuelPricePerLiter, fuelProfile);
+    const trip = finalizeTrip(current, fuelLPer100Km, fuelPricePerLiter, fuelProfile, riderCargoKg);
     if (trip) trips.push(trip);
   }
   return trips;
@@ -202,6 +215,7 @@ function finalizeTrip(
   fuelLPer100Km: number,
   fuelPricePerLiter: number,
   fuelProfile?: FuelProfileKey | null,
+  riderCargoKg?: number | null,
 ): TripSegment | null {
   if (pts.length < 2) return null;
   let distKm = 0;
@@ -218,7 +232,7 @@ function finalizeTrip(
       totalFuelL += computeSegmentFuelL(
         pts[i - 1],
         pts[i],
-        { baseLPer100Km: fuelLPer100Km, fuelProfile },
+        { baseLPer100Km: fuelLPer100Km, fuelProfile, riderCargoKg },
         segDist,
       );
     }

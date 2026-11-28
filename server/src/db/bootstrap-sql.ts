@@ -64,6 +64,7 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
       fuel_price_per_liter DOUBLE PRECISION NOT NULL DEFAULT 1.5,
       fuel_tank_capacity_l DOUBLE PRECISION NOT NULL DEFAULT 15.0,
       fuel_profile TEXT NOT NULL DEFAULT 'voge_cu525',
+      rider_cargo_kg INTEGER NOT NULL DEFAULT 145,
       fuel_remaining_l DOUBLE PRECISION,
       low_fuel_threshold_pct INTEGER NOT NULL DEFAULT 20,
       low_fuel_alert_state TEXT NOT NULL DEFAULT 'ok',
@@ -86,6 +87,7 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS last_status_at TIMESTAMPTZ;
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS settings_synced_at TIMESTAMPTZ;
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS fuel_profile TEXT NOT NULL DEFAULT 'voge_cu525';
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS rider_cargo_kg INTEGER NOT NULL DEFAULT 145;
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS fuel_remaining_l DOUBLE PRECISION;
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS low_fuel_threshold_pct INTEGER NOT NULL DEFAULT 20;
     ALTER TABLE devices ADD COLUMN IF NOT EXISTS low_fuel_alert_state TEXT NOT NULL DEFAULT 'ok';

@@ -24,6 +24,7 @@ export function FuelModal({ device, onClose }: FuelModalProps) {
   const [tankCap, setTankCap] = useState(String(device.fuelTankCapacityL ?? 15));
   const [baseConsump, setBaseConsump] = useState(String(device.fuelLPer100Km ?? 4.2));
   const [lowThreshold, setLowThreshold] = useState(String(device.lowFuelThresholdPct ?? 20));
+  const [riderCargoKg, setRiderCargoKg] = useState(String(device.riderCargoKg ?? 145));
   const [savingConfig, setSavingConfig] = useState(false);
 
   const [logs, setLogs] = useState<ApiFuelLog[]>([]);
@@ -81,6 +82,7 @@ export function FuelModal({ device, onClose }: FuelModalProps) {
     setTankCap('15');
     setBaseConsump('4.2');
     setLowThreshold('20');
+    setRiderCargoKg('145');
     setSavingConfig(true);
     setMessage(null);
     try {
@@ -89,14 +91,16 @@ export function FuelModal({ device, onClose }: FuelModalProps) {
         fuelTankCapacityL: 15,
         fuelLPer100Km: 4.2,
         lowFuelThresholdPct: 20,
+        riderCargoKg: Number(riderCargoKg) || 145,
       });
       applyDeviceSettings(device.id, {
         fuelProfile: updated.fuelProfile ?? 'voge_cu525',
         fuelTankCapacityL: updated.fuelTankCapacityL ?? 15,
         fuelLPer100Km: updated.fuelLPer100Km ?? 4.2,
         lowFuelThresholdPct: updated.lowFuelThresholdPct ?? 20,
+        riderCargoKg: updated.riderCargoKg ?? 145,
       });
-      setMessage('Applied Voge CU525 specs (15.0L tank · 4.2 L/100km · 20% alert).');
+      setMessage('Applied Voge CU525 specs (15.0L tank · 4.2 L/100km · 145kg rider+bags).');
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to apply specs');
     } finally {
@@ -113,6 +117,7 @@ export function FuelModal({ device, onClose }: FuelModalProps) {
         fuelTankCapacityL: Number(tankCap),
         fuelLPer100Km: Number(baseConsump),
         lowFuelThresholdPct: Number(lowThreshold),
+        riderCargoKg: Number(riderCargoKg),
         fuelPricePerLiter: Number(priceInput),
       });
       applyDeviceSettings(device.id, {
@@ -120,6 +125,7 @@ export function FuelModal({ device, onClose }: FuelModalProps) {
         fuelTankCapacityL: updated.fuelTankCapacityL ?? Number(tankCap),
         fuelLPer100Km: updated.fuelLPer100Km ?? Number(baseConsump),
         lowFuelThresholdPct: updated.lowFuelThresholdPct ?? Number(lowThreshold),
+        riderCargoKg: updated.riderCargoKg ?? Number(riderCargoKg),
         fuelPricePerLiter: updated.fuelPricePerLiter ?? Number(priceInput),
       });
       setMessage('Fuel profile saved.');
@@ -273,7 +279,7 @@ export function FuelModal({ device, onClose }: FuelModalProps) {
                 Apply Voge CU525 Specs
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block text-[10px] text-zinc-400">Tank (L)</label>
                 <input
@@ -291,6 +297,17 @@ export function FuelModal({ device, onClose }: FuelModalProps) {
                   step="0.1"
                   value={baseConsump}
                   onChange={(e) => setBaseConsump(e.target.value)}
+                  className="font-mono-tabular w-full rounded-lg border border-zinc-700 bg-[#171b24] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] text-zinc-400">Rider + Bags (kg)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="1000"
+                  value={riderCargoKg}
+                  onChange={(e) => setRiderCargoKg(e.target.value)}
                   className="font-mono-tabular w-full rounded-lg border border-zinc-700 bg-[#171b24] px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-500"
                 />
               </div>

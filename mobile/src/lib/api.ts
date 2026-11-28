@@ -96,6 +96,7 @@ export interface ApiDevice {
   fuelPricePerLiter?: number | null;
   fuelTankCapacityL?: number | null;
   fuelProfile?: FuelProfileKey | null;
+  riderCargoKg?: number | null;
   fuelRemainingL?: number | null;
   lowFuelThresholdPct?: number | null;
   lowFuelAlertState?: 'ok' | 'low' | 'critical' | null;
@@ -423,6 +424,7 @@ class MobileApiClient {
       fuelPricePerLiter?: number;
       fuelTankCapacityL?: number;
       fuelProfile?: FuelProfileKey;
+      riderCargoKg?: number;
       lowFuelThresholdPct?: number;
     },
   ) {

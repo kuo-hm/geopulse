@@ -75,6 +75,7 @@ export interface VehicleTelemetry {
   fuelPricePerLiter?: number | null;
   fuelTankCapacityL?: number | null;
   fuelProfile?: FuelProfileKey | null;
+  riderCargoKg?: number | null;
   fuelRemainingL?: number | null;
   lowFuelThresholdPct?: number | null;
   lowFuelAlertState?: 'ok' | 'low' | 'critical' | null;
@@ -122,6 +123,7 @@ function mapApiDevice(d: ApiDevice): VehicleTelemetry {
     fuelPricePerLiter: d.fuelPricePerLiter ?? 1.5,
     fuelTankCapacityL: d.fuelTankCapacityL ?? 15.0,
     fuelProfile: d.fuelProfile ?? 'voge_cu525',
+    riderCargoKg: d.riderCargoKg ?? 145,
     fuelRemainingL: d.fuelRemainingL ?? null,
     lowFuelThresholdPct: d.lowFuelThresholdPct ?? 20,
     lowFuelAlertState: d.lowFuelAlertState ?? 'ok',

@@ -255,6 +255,7 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         {
           baseLPer100Km: device.fuelLPer100Km,
           fuelProfile: device.fuelProfile,
+          riderCargoKg: device.riderCargoKg,
         },
         addedKm,
       );
