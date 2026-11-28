@@ -2,14 +2,34 @@ import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
-import { type SendCommandInput, sendCommandSchema } from './commands.schemas.js';
+import {
+  type ApplyPresetInput,
+  applyPresetSchema,
+  type SendCommandInput,
+  sendCommandSchema,
+} from './commands.schemas.js';
 import { CommandsService } from './commands.service.js';
+import { TRACKER_PRESET_LIST } from './presets.js';
 
 @ApiTags('commands')
 @ApiBearerAuth()
 @Controller('devices/:id/commands')
 export class CommandsController {
   constructor(private readonly commands: CommandsService) {}
+
+  @Get('presets')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'List available tracker settings presets (max_tracking, balanced, battery_friendly)' })
+  listPresets() {
+    return { presets: TRACKER_PRESET_LIST };
+  }
+
+  @Post('preset')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Apply a tracker settings preset (dispatches interval, sleep, angle, shock, low-voltage commands)' })
+  applyPreset(@Param('id', ParseIntPipe) id: number, @Body({ schema: applyPresetSchema }) body: ApplyPresetInput) {
+    return this.commands.applyPreset(id, body.preset);
+  }
 
   @Post()
   @Can.Anyone()

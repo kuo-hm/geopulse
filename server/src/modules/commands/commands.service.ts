@@ -3,10 +3,17 @@ import { AuthenticationContext } from '@nestjs/authentication';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, asc, desc, eq, lt } from 'drizzle-orm';
 import type { Database } from '../../db/database.js';
-import { commands, devices } from '../../db/schema.js';
+import { commands, devices, type Device } from '../../db/schema.js';
 import { RedisService } from '../../redis/redis.service.js';
 import { DevicesService } from '../devices/devices.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import type { SendCommandInput } from './commands.schemas.js';
+import {
+  normalizeSleepMode,
+  parseIntervalToSeconds,
+  TRACKER_PRESETS,
+  type TrackerPresetKey,
+} from './presets.js';
 
 export const CHANNEL_COMMANDS = 'gps:commands';
 
@@ -17,9 +24,14 @@ export class CommandsService {
     private readonly authContext: AuthenticationContext,
     private readonly devicesService: DevicesService,
     private readonly redis: RedisService,
+    private readonly notifications: NotificationsService,
   ) {}
 
-  async send(deviceId: number, input: SendCommandInput) {
+  async send(
+    deviceId: number,
+    input: SendCommandInput,
+    options?: { skipSettingsSync?: boolean },
+  ) {
     const user = this.authContext.requireUser();
     const { device } = await this.devicesService.findAccessible(deviceId, 'control');
     const rawCommand = buildCobanCommand(device.imei, input.commandType, input.params);
@@ -36,14 +48,20 @@ export class CommandsService {
       })
       .returning();
 
-    // Reflect desired state flags on device
-    const devicePatch: Partial<typeof devices.$inferInsert> = {};
-    if (input.commandType === 'cut_oil') devicePatch.immobilized = true;
-    if (input.commandType === 'resume_oil') devicePatch.immobilized = false;
-    if (input.commandType === 'arm') devicePatch.armed = true;
-    if (input.commandType === 'disarm') devicePatch.armed = false;
+    // Reflect desired state flags & tracker settings on device
+    const devicePatch: Partial<typeof devices.$inferInsert> = options?.skipSettingsSync
+      ? {}
+      : buildDeviceSettingsPatch(input.commandType, input.params);
+
     if (Object.keys(devicePatch).length > 0) {
-      await this.db.update(devices).set(devicePatch).where(eq(devices.id, device.id));
+      const [updatedDevice] = await this.db
+        .update(devices)
+        .set(devicePatch)
+        .where(eq(devices.id, device.id))
+        .returning();
+      if (updatedDevice) {
+        this.notifications.broadcastDeviceSettings(updatedDevice);
+      }
     }
 
     if (device.status === 'online') {
@@ -57,6 +75,53 @@ export class CommandsService {
     }
 
     return cmd;
+  }
+
+  async applyPreset(deviceId: number, presetKey: TrackerPresetKey) {
+    const preset = TRACKER_PRESETS[presetKey];
+    const { device } = await this.devicesService.findAccessible(deviceId, 'control');
+
+    const [updatedDevice] = await this.db
+      .update(devices)
+      .set({
+        activePreset: preset.key,
+        reportIntervalS: preset.reportIntervalS,
+        sleepMode: preset.sleepMode,
+        angleUploadDeg: preset.angleUploadDeg,
+        shockSensitivity: preset.shockSensitivity,
+        lowVoltageAlarmV: preset.lowVoltageAlarmV,
+        distanceTrackingM: null,
+        settingsSyncedAt: null,
+      })
+      .where(eq(devices.id, device.id))
+      .returning();
+
+    if (updatedDevice) {
+      this.notifications.broadcastDeviceSettings(updatedDevice);
+    }
+
+    const steps: SendCommandInput[] = [
+      { commandType: 'set_interval', params: { interval: preset.intervalCode } },
+      { commandType: 'set_sleep', params: { mode: preset.sleepMode } },
+      { commandType: 'set_angle_upload', params: { degrees: preset.angleUploadDeg } },
+      { commandType: 'set_shock_sensitivity', params: { level: String(preset.shockSensitivity) } },
+      { commandType: 'set_low_voltage_alarm', params: { voltage: String(preset.lowVoltageAlarmV) } },
+    ];
+
+    const dispatched = [];
+    for (let i = 0; i < steps.length; i++) {
+      const result = await this.send(deviceId, steps[i], { skipSettingsSync: true });
+      dispatched.push(result);
+      if (device.status === 'online' && i < steps.length - 1) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
+
+    return {
+      preset: preset.key,
+      device: updatedDevice ?? device,
+      commands: dispatched,
+    };
   }
 
   async list(deviceId: number, limit = 50, after?: number) {
@@ -176,4 +241,81 @@ export function buildCobanCommand(
     default:
       return `**,imei:${imei},B;`;
   }
+}
+
+export function buildDeviceSettingsPatch(
+  commandType: string,
+  params?: SendCommandInput['params'],
+): Partial<typeof devices.$inferInsert> {
+  const patch: Partial<typeof devices.$inferInsert> = {};
+  switch (commandType) {
+    case 'cut_oil':
+      patch.immobilized = true;
+      break;
+    case 'resume_oil':
+      patch.immobilized = false;
+      break;
+    case 'arm':
+      patch.armed = true;
+      break;
+    case 'disarm':
+      patch.armed = false;
+      break;
+    case 'set_interval':
+      patch.reportIntervalS =
+        params?.seconds ?? parseIntervalToSeconds(params?.interval, 30);
+      patch.activePreset = 'custom';
+      patch.settingsSyncedAt = null;
+      break;
+    case 'set_sleep':
+      patch.sleepMode = normalizeSleepMode(params?.mode);
+      patch.activePreset = 'custom';
+      patch.settingsSyncedAt = null;
+      break;
+    case 'set_angle_upload': {
+      const deg = Number(params?.degrees ?? 30);
+      if (Number.isFinite(deg)) patch.angleUploadDeg = Math.max(1, Math.min(180, Math.round(deg)));
+      patch.activePreset = 'custom';
+      patch.settingsSyncedAt = null;
+      break;
+    }
+    case 'set_shock_sensitivity': {
+      const lvl = Number(params?.level ?? 2);
+      if (Number.isFinite(lvl)) patch.shockSensitivity = Math.max(1, Math.min(3, Math.round(lvl)));
+      patch.activePreset = 'custom';
+      patch.settingsSyncedAt = null;
+      break;
+    }
+    case 'set_distance_tracking': {
+      const dist = Number(params?.distanceM ?? 500);
+      if (Number.isFinite(dist)) patch.distanceTrackingM = Math.max(1, Math.round(dist));
+      patch.activePreset = 'custom';
+      patch.settingsSyncedAt = null;
+      break;
+    }
+    case 'cancel_tracking':
+      patch.distanceTrackingM = null;
+      patch.activePreset = 'custom';
+      patch.settingsSyncedAt = null;
+      break;
+    case 'set_move':
+      if (params?.radiusM != null) patch.moveRadiusM = params.radiusM;
+      patch.settingsSyncedAt = null;
+      break;
+    case 'set_overspeed':
+      if (params?.speedKmh != null) patch.overspeedKmh = params.speedKmh;
+      patch.settingsSyncedAt = null;
+      break;
+    case 'set_low_voltage_alarm': {
+      const volts = Number(params?.voltage ?? 11.8);
+      if (Number.isFinite(volts)) patch.lowVoltageAlarmV = volts;
+      patch.settingsSyncedAt = null;
+      break;
+    }
+    case 'set_timezone':
+      if (params?.offset != null) patch.timezoneOffset = String(params.offset);
+      patch.settingsSyncedAt = null;
+      break;
+  }
+  return patch;
 }

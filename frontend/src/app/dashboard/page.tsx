@@ -72,7 +72,7 @@ export default function DashboardCockpitPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [confirmCutOilOpen, setConfirmCutOilOpen] = useState(false);
   const [commandsModalOpen, setCommandsModalOpen] = useState(false);
-  const [commandsModalTab, setCommandsModalTab] = useState<'send' | 'history'>('send');
+  const [commandsModalTab, setCommandsModalTab] = useState<'presets' | 'send' | 'history'>('presets');
   const [bindModalOpen, setBindModalOpen] = useState(false);
   const [newImei, setNewImei] = useState('');
   const [newName, setNewName] = useState('');
@@ -123,13 +123,23 @@ export default function DashboardCockpitPage() {
             speedKmh: Math.round(d.lastSpeedKmh ?? 0),
             accOn: Boolean(d.accOn),
             batteryPct: d.batteryPct ?? undefined,
-            batteryVolts:
-              d.batteryPct != null
-                ? Number((11.5 + (d.batteryPct / 100) * 1.5).toFixed(1))
-                : 12.8,
+            externalVoltageV: d.externalVoltageV ?? null,
+            externalPowerConnected: d.externalPowerConnected ?? null,
             fuelPct: Math.round(d.fuelPct ?? 0),
             oilCut: Boolean(d.immobilized),
             armed: Boolean(d.armed),
+            activePreset: d.activePreset ?? 'balanced',
+            reportIntervalS: d.reportIntervalS ?? 30,
+            sleepMode: d.sleepMode ?? 'shock',
+            angleUploadDeg: d.angleUploadDeg ?? 30,
+            shockSensitivity: d.shockSensitivity ?? 2,
+            moveRadiusM: d.moveRadiusM ?? 200,
+            distanceTrackingM: d.distanceTrackingM ?? null,
+            lowVoltageAlarmV: d.lowVoltageAlarmV ?? 11.8,
+            timezoneOffset: d.timezoneOffset ?? '+0',
+            lastStatusRaw: d.lastStatusRaw ?? null,
+            lastStatusAt: d.lastStatusAt ?? null,
+            settingsSyncedAt: d.settingsSyncedAt ?? null,
             lat,
             lng: lon,
             heading: d.lastCourse ?? 0,
@@ -225,13 +235,23 @@ export default function DashboardCockpitPage() {
         speedKmh: Math.round(created.lastSpeedKmh ?? 0),
         accOn: Boolean(created.accOn),
         batteryPct: created.batteryPct ?? undefined,
-        batteryVolts:
-          created.batteryPct != null
-            ? Number((11.5 + (created.batteryPct / 100) * 1.5).toFixed(1))
-            : 12.6,
+        externalVoltageV: created.externalVoltageV ?? null,
+        externalPowerConnected: created.externalPowerConnected ?? null,
         fuelPct: Math.round(created.fuelPct ?? 0),
         oilCut: Boolean(created.immobilized),
         armed: Boolean(created.armed),
+        activePreset: created.activePreset ?? 'balanced',
+        reportIntervalS: created.reportIntervalS ?? 30,
+        sleepMode: created.sleepMode ?? 'shock',
+        angleUploadDeg: created.angleUploadDeg ?? 30,
+        shockSensitivity: created.shockSensitivity ?? 2,
+        moveRadiusM: created.moveRadiusM ?? 200,
+        distanceTrackingM: created.distanceTrackingM ?? null,
+        lowVoltageAlarmV: created.lowVoltageAlarmV ?? 11.8,
+        timezoneOffset: created.timezoneOffset ?? '+0',
+        lastStatusRaw: created.lastStatusRaw ?? null,
+        lastStatusAt: created.lastStatusAt ?? null,
+        settingsSyncedAt: created.settingsSyncedAt ?? null,
         lat: created.lastLat ?? DEFAULT_LAT,
         lng: created.lastLon ?? DEFAULT_LNG,
         heading: created.lastCourse ?? 0,
@@ -597,20 +617,51 @@ export default function DashboardCockpitPage() {
                 </div>
               </div>
               <div className="rounded-lg border border-zinc-800 bg-[#0d1015]/90 p-2.5">
-                <div className="text-[10px] font-medium tracking-wider text-zinc-500">BATTERY</div>
+                <div className="text-[10px] font-medium tracking-wider text-zinc-500">
+                  TRACKER BAT
+                </div>
                 <div className="font-mono-tabular mt-1 text-base font-semibold text-white">
-                  {activeDevice.batteryPct != null
-                    ? `${activeDevice.batteryPct}%`
-                    : `${activeDevice.batteryVolts.toFixed(1)}V`}
+                  {activeDevice.batteryPct != null ? `${activeDevice.batteryPct}%` : '—'}
                 </div>
               </div>
               <div className="rounded-lg border border-zinc-800 bg-[#0d1015]/90 p-2.5">
-                <div className="text-[10px] font-medium tracking-wider text-zinc-500">FUEL</div>
-                <div className="font-mono-tabular mt-1 text-base font-semibold text-white">
-                  {activeDevice.fuelPct}%
+                <div className="text-[10px] font-medium tracking-wider text-zinc-500">
+                  BIKE 12V
+                </div>
+                <div
+                  className={`font-mono-tabular mt-1 text-sm font-semibold ${
+                    activeDevice.externalPowerConnected === false
+                      ? 'text-rose-400'
+                      : 'text-emerald-300'
+                  }`}
+                >
+                  {activeDevice.externalVoltageV != null
+                    ? `${activeDevice.externalVoltageV.toFixed(1)}V`
+                    : activeDevice.externalPowerConnected === false
+                      ? 'POWER CUT'
+                      : '12V OK'}
+                </div>
+                <div className="text-[10px] text-zinc-500">
+                  Guard &lt; {(activeDevice.lowVoltageAlarmV ?? 11.8).toFixed(1)}V
                 </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCommandsModalTab('presets');
+                setCommandsModalOpen(true);
+              }}
+              className="mt-2.5 flex w-full cursor-pointer items-center justify-between rounded-lg border border-zinc-800 bg-[#0d1015]/80 px-2.5 py-1.5 text-[11px] transition hover:border-cyan-500/40"
+            >
+              <span className="font-semibold uppercase tracking-wider text-cyan-300">
+                {(activeDevice.activePreset ?? 'balanced').replace('_', ' ')}
+              </span>
+              <span className="font-mono-tabular text-zinc-400">
+                {activeDevice.reportIntervalS ?? 30}s · {activeDevice.sleepMode ?? 'shock'}
+              </span>
+            </button>
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-zinc-700/80 bg-[#151a22]/60 p-4 text-center">
@@ -669,6 +720,16 @@ export default function DashboardCockpitPage() {
                   IMMOBILIZED
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setCommandsModalTab('presets');
+                  setCommandsModalOpen(true);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-cyan-500/35 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-300 transition hover:bg-cyan-500/20"
+              >
+                Presets
+              </button>
               <button
                 type="button"
                 onClick={() => {

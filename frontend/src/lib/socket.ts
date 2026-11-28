@@ -37,7 +37,8 @@ export function connectTelemetrySocket(token: string, activeDeviceId: number): S
       course?: number;
       accOn?: boolean;
       batteryPct?: number;
-      batteryMv?: number;
+      externalVoltageV?: number | null;
+      externalPowerConnected?: boolean | null;
       fuelPct?: number | null;
       fuelLevelPct?: number | null;
     }) => {
@@ -49,9 +50,35 @@ export function connectTelemetrySocket(token: string, activeDeviceId: number): S
         course: payload.course,
         accOn: payload.accOn,
         batteryPct: payload.batteryPct,
-        batteryMv: payload.batteryMv,
+        externalVoltageV: payload.externalVoltageV,
+        externalPowerConnected: payload.externalPowerConnected,
         fuelLevelPct: payload.fuelPct ?? payload.fuelLevelPct ?? undefined,
       });
+    },
+  );
+
+  socket.on(
+    'device_settings',
+    (payload: {
+      deviceId: number;
+      activePreset?: 'max_tracking' | 'balanced' | 'battery_friendly' | 'custom';
+      reportIntervalS?: number;
+      sleepMode?: 'off' | 'time' | 'shock' | 'acc';
+      angleUploadDeg?: number;
+      shockSensitivity?: number;
+      moveRadiusM?: number;
+      overspeedKmh?: number;
+      distanceTrackingM?: number | null;
+      lowVoltageAlarmV?: number;
+      timezoneOffset?: string;
+      externalVoltageV?: number | null;
+      externalPowerConnected?: boolean | null;
+      lastStatusRaw?: string | null;
+      lastStatusAt?: string | null;
+      settingsSyncedAt?: string | null;
+    }) => {
+      const { deviceId, ...patch } = payload;
+      useTelemetryStore.getState().applyDeviceSettings(deviceId, patch);
     },
   );
 

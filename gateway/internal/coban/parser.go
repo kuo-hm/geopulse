@@ -18,23 +18,25 @@ const (
 )
 
 type ParsedFrame struct {
-	Type       FrameType `json:"type"`
-	IMEI       string    `json:"imei"`
-	Reply      string    `json:"-"`
-	Keyword    string    `json:"keyword,omitempty"`
-	Alarm      string    `json:"alarm,omitempty"`
-	CommandAck string    `json:"commandAck,omitempty"`
-	GPSValid   bool      `json:"gpsValid"`
-	Lat        float64   `json:"lat"`
-	Lon        float64   `json:"lon"`
-	SpeedKmh   float64   `json:"speedKmh"`
-	Course     float64   `json:"course"`
-	Altitude   float64   `json:"altitude"`
-	AccOn      *bool     `json:"accOn,omitempty"`
-	BatteryPct *int      `json:"batteryPct,omitempty"`
-	FuelPct    *float64  `json:"fuelPct,omitempty"`
-	RecordedAt time.Time `json:"recordedAt"`
-	RawPayload string    `json:"rawPayload"`
+	Type             FrameType `json:"type"`
+	IMEI             string    `json:"imei"`
+	Reply            string    `json:"-"`
+	Keyword          string    `json:"keyword,omitempty"`
+	Alarm            string    `json:"alarm,omitempty"`
+	CommandAck       string    `json:"commandAck,omitempty"`
+	GPSValid         bool      `json:"gpsValid"`
+	Lat              float64   `json:"lat"`
+	Lon              float64   `json:"lon"`
+	SpeedKmh         float64   `json:"speedKmh"`
+	Course           float64   `json:"course"`
+	Altitude         float64   `json:"altitude"`
+	AccOn            *bool     `json:"accOn,omitempty"`
+	BatteryPct       *int      `json:"batteryPct,omitempty"`
+	ExternalVoltageV *float64  `json:"externalVoltageV,omitempty"`
+	ExternalPower    *bool     `json:"externalPower,omitempty"`
+	FuelPct          *float64  `json:"fuelPct,omitempty"`
+	RecordedAt       time.Time `json:"recordedAt"`
+	RawPayload       string    `json:"rawPayload"`
 }
 
 var ErrInvalidFrame = errors.New("invalid coban frame")
@@ -172,7 +174,7 @@ func ParseFrame(raw string) (*ParsedFrame, error) {
 				frame.AccOn = &v
 			}
 		}
-		// Optional hardware fuel % (e.g. "fuel:72.5" or numeric field at index 17)
+		// Optional hardware fuel % and external vehicle voltage (e.g. "fuel:72.5", "v:12.6", "ext:12.6", "12.6V")
 		for _, p := range parts[13:] {
 			lp := strings.ToLower(strings.TrimSpace(p))
 			if strings.HasPrefix(lp, "fuel:") {
@@ -180,6 +182,10 @@ func ParseFrame(raw string) (*ParsedFrame, error) {
 				if fuel, err := strconv.ParseFloat(valStr, 64); err == nil && fuel >= 0 && fuel <= 100 {
 					frame.FuelPct = &fuel
 				}
+				continue
+			}
+			if v, ok := parseExternalVoltageToken(lp); ok {
+				frame.ExternalVoltageV = &v
 			}
 		}
 
@@ -191,10 +197,41 @@ func ParseFrame(raw string) (*ParsedFrame, error) {
 			frame.AccOn = &v
 		}
 
+		if alarm == "power_cut" {
+			v := false
+			frame.ExternalPower = &v
+		} else if (frame.AccOn != nil && *frame.AccOn) || (frame.ExternalVoltageV != nil && *frame.ExternalVoltageV >= 6.0) {
+			v := true
+			frame.ExternalPower = &v
+		}
+
 		return frame, nil
 	}
 
 	return nil, ErrInvalidFrame
+}
+
+func parseExternalVoltageToken(lp string) (float64, bool) {
+	var raw string
+	switch {
+	case strings.HasPrefix(lp, "v:"):
+		raw = strings.TrimSuffix(strings.TrimPrefix(lp, "v:"), "v")
+	case strings.HasPrefix(lp, "vol:"):
+		raw = strings.TrimSuffix(strings.TrimPrefix(lp, "vol:"), "v")
+	case strings.HasPrefix(lp, "ext:"):
+		raw = strings.TrimSuffix(strings.TrimPrefix(lp, "ext:"), "v")
+	case strings.HasPrefix(lp, "bat:"):
+		raw = strings.TrimSuffix(strings.TrimPrefix(lp, "bat:"), "v")
+	case strings.HasSuffix(lp, "v") && len(lp) > 1:
+		raw = strings.TrimSuffix(lp, "v")
+	default:
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || v < 4.0 || v > 80.0 {
+		return 0, false
+	}
+	return math.Round(v*100) / 100, true
 }
 
 func isValidIMEI(s string) bool {

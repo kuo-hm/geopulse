@@ -5,6 +5,8 @@ import { create } from 'zustand';
 export type VehicleType = 'car' | 'motorcycle' | 'truck' | 'van' | 'asset';
 export type MarkerStyleMode = 'auto-3d' | 'motorcycle' | 'car' | 'truck' | 'arrow';
 export type MapLayerMode = 'dark' | 'satellite' | 'hybrid';
+export type TrackerPresetKey = 'max_tracking' | 'balanced' | 'battery_friendly';
+export type ActivePresetValue = TrackerPresetKey | 'custom';
 
 export interface VehicleTelemetry {
   id: number;
@@ -18,10 +20,23 @@ export interface VehicleTelemetry {
   speedKmh: number;
   accOn: boolean;
   batteryPct?: number;
-  batteryVolts: number;
+  externalVoltageV?: number | null;
+  externalPowerConnected?: boolean | null;
   fuelPct: number;
   oilCut: boolean;
   armed: boolean;
+  activePreset?: ActivePresetValue | null;
+  reportIntervalS?: number | null;
+  sleepMode?: 'off' | 'time' | 'shock' | 'acc' | null;
+  angleUploadDeg?: number | null;
+  shockSensitivity?: number | null;
+  moveRadiusM?: number | null;
+  distanceTrackingM?: number | null;
+  lowVoltageAlarmV?: number | null;
+  timezoneOffset?: string | null;
+  lastStatusRaw?: string | null;
+  lastStatusAt?: string | null;
+  settingsSyncedAt?: string | null;
   lat: number;
   lng: number;
   heading: number;
@@ -269,13 +284,37 @@ interface TelemetryState {
     course?: number;
     accOn?: boolean;
     batteryPct?: number;
-    batteryMv?: number;
+    externalVoltageV?: number | null;
+    externalPowerConnected?: boolean | null;
     fuelLevelPct?: number;
   }) => void;
   setDeviceOnline: (deviceId: number, online: boolean) => void;
   setDeviceCommandState: (
     deviceId: number,
     patch: Partial<Pick<VehicleTelemetry, 'oilCut' | 'armed'>>,
+  ) => void;
+  applyDeviceSettings: (
+    deviceId: number,
+    patch: Partial<
+      Pick<
+        VehicleTelemetry,
+        | 'activePreset'
+        | 'reportIntervalS'
+        | 'sleepMode'
+        | 'angleUploadDeg'
+        | 'shockSensitivity'
+        | 'moveRadiusM'
+        | 'overspeedKmh'
+        | 'distanceTrackingM'
+        | 'lowVoltageAlarmV'
+        | 'timezoneOffset'
+        | 'externalVoltageV'
+        | 'externalPowerConnected'
+        | 'lastStatusRaw'
+        | 'lastStatusAt'
+        | 'settingsSyncedAt'
+      >
+    >,
   ) => void;
   recordDeviceDataEvent: (deviceId: number, label: string, message: string, at?: string) => void;
   setAlerts: (alerts: LiveAlertItem[]) => void;
@@ -371,11 +410,14 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
               heading: payload.course ?? d.heading,
               accOn: payload.accOn ?? d.accOn,
               batteryPct: payload.batteryPct ?? d.batteryPct,
-              batteryVolts: payload.batteryMv
-                ? Number((payload.batteryMv / 1000).toFixed(1))
-                : payload.batteryPct != null
-                  ? Number((11.5 + (payload.batteryPct / 100) * 1.5).toFixed(1))
-                  : d.batteryVolts,
+              externalVoltageV:
+                payload.externalVoltageV !== undefined
+                  ? payload.externalVoltageV
+                  : d.externalVoltageV,
+              externalPowerConnected:
+                payload.externalPowerConnected !== undefined
+                  ? payload.externalPowerConnected
+                  : d.externalPowerConnected,
               fuelPct:
                 payload.fuelLevelPct !== undefined
                   ? Math.round(payload.fuelLevelPct)
@@ -409,6 +451,11 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
     })),
 
   setDeviceCommandState: (deviceId, patch) =>
+    set((state) => ({
+      devices: state.devices.map((d) => (d.id === deviceId ? { ...d, ...patch } : d)),
+    })),
+
+  applyDeviceSettings: (deviceId, patch) =>
     set((state) => ({
       devices: state.devices.map((d) => (d.id === deviceId ? { ...d, ...patch } : d)),
     })),

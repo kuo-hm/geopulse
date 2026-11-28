@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildCobanCommand } from './commands.service.js';
+import { buildCobanCommand, buildDeviceSettingsPatch } from './commands.service.js';
+import { normalizeSleepMode, parseIntervalToSeconds, TRACKER_PRESETS } from './presets.js';
 
 describe('buildCobanCommand', () => {
   const imei = '123456789012345';
@@ -34,5 +35,23 @@ describe('buildCobanCommand', () => {
     expect(buildCobanCommand(imei, 'set_shock_sensitivity', { level: 2 })).toBe('**,imei:123456789012345,W,2;');
     expect(buildCobanCommand(imei, 'cancel_tracking')).toBe('**,imei:123456789012345,X;');
     expect(buildCobanCommand(imei, 'set_low_voltage_alarm', { voltage: '11.5' })).toBe('**,imei:123456789012345,Z,11.5;');
+  });
+
+  it('parses intervals, normalizes sleep modes, and builds device settings patches', () => {
+    expect(parseIntervalToSeconds('010s')).toBe(10);
+    expect(parseIntervalToSeconds('005m')).toBe(300);
+    expect(parseIntervalToSeconds('001h')).toBe(3600);
+    expect(normalizeSleepMode('0')).toBe('off');
+    expect(normalizeSleepMode('2')).toBe('shock');
+    expect(normalizeSleepMode('acc')).toBe('acc');
+
+    expect(TRACKER_PRESETS.max_tracking.reportIntervalS).toBe(10);
+    expect(TRACKER_PRESETS.balanced.reportIntervalS).toBe(30);
+    expect(TRACKER_PRESETS.battery_friendly.reportIntervalS).toBe(300);
+
+    const patch = buildDeviceSettingsPatch('set_interval', { interval: '005m' });
+    expect(patch.reportIntervalS).toBe(300);
+    expect(patch.activePreset).toBe('custom');
+    expect(patch.settingsSyncedAt).toBeNull();
   });
 });

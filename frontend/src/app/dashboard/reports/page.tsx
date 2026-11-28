@@ -88,8 +88,8 @@ export default function ReportsPage() {
           speedKmh: Math.round(d.lastSpeedKmh ?? 0),
           accOn: Boolean(d.accOn),
           batteryPct: d.batteryPct ?? undefined,
-          batteryVolts:
-            d.batteryPct != null ? Number((11.5 + (d.batteryPct / 100) * 1.5).toFixed(1)) : 12.8,
+          externalVoltageV: d.externalVoltageV ?? null,
+          externalPowerConnected: d.externalPowerConnected ?? null,
           fuelPct: Math.round(d.fuelPct ?? 0),
           oilCut: Boolean(d.immobilized),
           armed: Boolean(d.armed),

@@ -1,8 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, History, RefreshCw, Send, Terminal, X } from 'lucide-react';
-import { api, type ApiCommand, type CobanCommandType } from '@/lib/api';
+import {
+  AlertTriangle,
+  BatteryCharging,
+  CheckCircle2,
+  History,
+  RefreshCw,
+  Send,
+  Sliders,
+  Terminal,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  api,
+  type ApiCommand,
+  type CobanCommandType,
+  type TrackerPresetKey,
+} from '@/lib/api';
 import { useTelemetryStore } from '@/store/use-telemetry-store';
 
 interface CommandParamDef {
@@ -334,9 +350,46 @@ interface CobanCommandModalProps {
   deviceId: number;
   deviceName: string;
   imei: string;
-  initialTab?: 'send' | 'history';
+  initialTab?: 'presets' | 'send' | 'history';
   onClose: () => void;
   onSend: (commandType: CobanCommandType, params?: Record<string, unknown>) => Promise<void>;
+}
+
+const PRESET_CARDS: {
+  key: TrackerPresetKey;
+  label: string;
+  tagline: string;
+  specs: string[];
+  accent: string;
+}[] = [
+  {
+    key: 'max_tracking',
+    label: 'Max Tracking',
+    tagline: '10s live updates · Always on · High shock',
+    specs: ['10s interval', 'Sleep: off', '15° angle', 'Shock: 1', 'Guard: 11.8V'],
+    accent: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
+  },
+  {
+    key: 'balanced',
+    label: 'Balanced',
+    tagline: '30s updates · Shock wake · Standard guard',
+    specs: ['30s interval', 'Sleep: shock', '30° angle', 'Shock: 2', 'Guard: 11.8V'],
+    accent: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
+  },
+  {
+    key: 'battery_friendly',
+    label: 'Battery Friendly',
+    tagline: '5m updates · Shock sleep · Protects bike 12V',
+    specs: ['5m interval', 'Sleep: shock', '45° angle', 'Shock: 2', 'Guard: 12.0V'],
+    accent: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+  },
+];
+
+function formatIntervalLabel(seconds: number | null | undefined): string {
+  const s = seconds ?? 30;
+  if (s >= 3600 && s % 3600 === 0) return `${s / 3600}h`;
+  if (s >= 60 && s % 60 === 0) return `${s / 60}m`;
+  return `${s}s`;
 }
 
 const STATUS_BADGE: Record<ApiCommand['status'], string> = {
@@ -350,15 +403,18 @@ export function CobanCommandModal({
   deviceId,
   deviceName,
   imei,
-  initialTab = 'send',
+  initialTab = 'presets',
   onClose,
   onSend,
 }: CobanCommandModalProps) {
-  const { lastReceivedEvent } = useTelemetryStore();
-  const [tab, setTab] = useState<'send' | 'history'>(initialTab);
+  const { devices, lastReceivedEvent, applyDeviceSettings } = useTelemetryStore();
+  const device = useMemo(() => devices.find((d) => d.id === deviceId), [devices, deviceId]);
+  const [tab, setTab] = useState<'presets' | 'send' | 'history'>(initialTab);
   const [selectedType, setSelectedType] = useState<CobanCommandType>('query_status');
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
+  const [applyingPreset, setApplyingPreset] = useState<TrackerPresetKey | null>(null);
+  const [presetMessage, setPresetMessage] = useState<string | null>(null);
   const [history, setHistory] = useState<ApiCommand[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
@@ -411,6 +467,30 @@ export function CobanCommandModal({
     }
   };
 
+  const handleApplyPreset = async (presetKey: TrackerPresetKey) => {
+    setApplyingPreset(presetKey);
+    setPresetMessage(null);
+    try {
+      const res = await api.applyPreset(deviceId, presetKey);
+      applyDeviceSettings(deviceId, {
+        activePreset: res.device.activePreset ?? presetKey,
+        reportIntervalS: res.device.reportIntervalS ?? 30,
+        sleepMode: res.device.sleepMode ?? 'shock',
+        angleUploadDeg: res.device.angleUploadDeg ?? 30,
+        shockSensitivity: res.device.shockSensitivity ?? 2,
+        lowVoltageAlarmV: res.device.lowVoltageAlarmV ?? 11.8,
+        distanceTrackingM: res.device.distanceTrackingM ?? null,
+        settingsSyncedAt: res.device.settingsSyncedAt ?? null,
+      });
+      setPresetMessage(`Applied "${presetKey.replace('_', ' ')}" (${res.commands.length} commands queued).`);
+      loadHistory();
+    } catch (err) {
+      setPresetMessage(err instanceof Error ? err.message : 'Failed to apply preset');
+    } finally {
+      setApplyingPreset(null);
+    }
+  };
+
   const preview = buildPreview(imei, selected, paramValues);
 
   return (
@@ -437,6 +517,18 @@ export function CobanCommandModal({
 
         <div className="mt-3 flex items-center justify-between border-b border-zinc-800/80 pb-2">
           <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTab('presets')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                tab === 'presets'
+                  ? 'border border-cyan-500/35 bg-cyan-500/15 text-cyan-300'
+                  : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+              }`}
+            >
+              <Sliders className="h-3.5 w-3.5" />
+              Presets &amp; Settings
+            </button>
             <button
               type="button"
               onClick={() => setTab('send')}
@@ -475,7 +567,161 @@ export function CobanCommandModal({
           )}
         </div>
 
-        {tab === 'send' ? (
+        {tab === 'presets' ? (
+          <div className="mt-3 max-h-[430px] space-y-3 overflow-y-auto pr-1">
+            {/* Active Tracker Settings Summary */}
+            <div className="rounded-xl border border-zinc-800 bg-[#0d1015] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-white">Active Tracker Settings</span>
+                  <span className="rounded border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-cyan-300">
+                    {(device?.activePreset ?? 'balanced').replace('_', ' ')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void onSend('query_status')}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800/70 px-2 py-1 text-[11px] text-zinc-200 hover:border-cyan-500/50 hover:text-cyan-300 disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Query [Q]
+                </button>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-3 gap-2 text-[11px]">
+                <div className="rounded-lg border border-zinc-800/80 bg-[#12161e] p-2">
+                  <div className="text-[10px] text-zinc-500">INTERVAL</div>
+                  <div className="font-mono-tabular font-semibold text-white">
+                    {formatIntervalLabel(device?.reportIntervalS)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800/80 bg-[#12161e] p-2">
+                  <div className="text-[10px] text-zinc-500">SLEEP</div>
+                  <div className="font-mono-tabular font-semibold uppercase text-white">
+                    {device?.sleepMode ?? 'shock'}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800/80 bg-[#12161e] p-2">
+                  <div className="text-[10px] text-zinc-500">ANGLE / SHOCK</div>
+                  <div className="font-mono-tabular font-semibold text-white">
+                    {device?.angleUploadDeg ?? 30}° / L{device?.shockSensitivity ?? 2}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800/80 bg-[#12161e] p-2">
+                  <div className="text-[10px] text-zinc-500">OVERSPEED</div>
+                  <div className="font-mono-tabular font-semibold text-white">
+                    {device?.overspeedKmh ?? 120} km/h
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800/80 bg-[#12161e] p-2">
+                  <div className="text-[10px] text-zinc-500">TRACKER BAT</div>
+                  <div className="font-mono-tabular font-semibold text-white">
+                    {device?.batteryPct != null ? `${device.batteryPct}%` : '—'}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-zinc-800/80 bg-[#12161e] p-2">
+                  <div className="text-[10px] text-zinc-500">BIKE 12V</div>
+                  <div
+                    className={`font-mono-tabular font-semibold ${
+                      device?.externalPowerConnected === false
+                        ? 'text-rose-400'
+                        : 'text-emerald-300'
+                    }`}
+                  >
+                    {device?.externalVoltageV != null
+                      ? `${device.externalVoltageV.toFixed(1)}V`
+                      : device?.externalPowerConnected === false
+                        ? 'POWER CUT'
+                        : `OK (<${(device?.lowVoltageAlarmV ?? 11.8).toFixed(1)}V)`}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
+                <span>
+                  Sync:{' '}
+                  {device?.settingsSyncedAt
+                    ? `ACKed ${new Date(device.settingsSyncedAt).toLocaleTimeString()}`
+                    : 'Awaiting tracker ACK'}
+                </span>
+                {device?.lastStatusAt && (
+                  <span className="font-mono-tabular">
+                    Q-Status: {new Date(device.lastStatusAt).toLocaleTimeString()}
+                  </span>
+                )}
+              </div>
+              {device?.lastStatusRaw && (
+                <code className="font-mono-tabular mt-1.5 block break-all rounded bg-zinc-900/90 px-2 py-1 text-[10px] text-zinc-300">
+                  {device.lastStatusRaw}
+                </code>
+              )}
+            </div>
+
+            {/* 3 Built-in Presets */}
+            <div className="space-y-2">
+              {PRESET_CARDS.map((p) => {
+                const isActive = device?.activePreset === p.key;
+                const isApplying = applyingPreset === p.key;
+                return (
+                  <div
+                    key={p.key}
+                    className={`rounded-xl border p-3 transition ${
+                      isActive
+                        ? 'border-cyan-500/60 bg-cyan-500/10'
+                        : 'border-zinc-800 bg-[#0d1015]'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          {p.key === 'max_tracking' ? (
+                            <Zap className="h-3.5 w-3.5 text-rose-400" />
+                          ) : p.key === 'battery_friendly' ? (
+                            <BatteryCharging className="h-3.5 w-3.5 text-emerald-400" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-cyan-400" />
+                          )}
+                          <span className="text-xs font-bold text-white">{p.label}</span>
+                          {isActive && (
+                            <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">
+                              ACTIVE
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-zinc-400">{p.tagline}</p>
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {p.specs.map((spec) => (
+                            <span
+                              key={spec}
+                              className="rounded border border-zinc-800 bg-[#141820] px-1.5 py-0.5 text-[10px] text-zinc-300"
+                            >
+                              {spec}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={applyingPreset !== null}
+                        onClick={() => void handleApplyPreset(p.key)}
+                        className={`shrink-0 cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${p.accent}`}
+                      >
+                        {isApplying ? 'Applying...' : isActive ? 'Re-apply' : 'Apply'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {presetMessage && (
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                {presetMessage}
+              </div>
+            )}
+          </div>
+        ) : tab === 'send' ? (
           <form onSubmit={handleSubmit}>
 
         <div className="mt-4 space-y-3">

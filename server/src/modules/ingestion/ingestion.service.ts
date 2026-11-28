@@ -32,10 +32,24 @@ interface TelemetryPayload {
   altitude: number;
   accOn?: boolean;
   batteryPct?: number;
+  externalVoltageV?: number;
+  externalPower?: boolean;
   fuelPct?: number;
   recordedAt: string;
   rawPayload: string;
 }
+
+const SETTING_COMMAND_TYPES = new Set([
+  'set_interval',
+  'set_sleep',
+  'set_angle_upload',
+  'set_shock_sensitivity',
+  'set_move',
+  'set_overspeed',
+  'set_distance_tracking',
+  'set_low_voltage_alarm',
+  'set_timezone',
+]);
 
 @Injectable()
 export class IngestionService implements OnModuleInit, OnModuleDestroy {
@@ -165,12 +179,22 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (data.type === 'status') {
-      await this.db
+      const now = new Date();
+      const [statusDevice] = await this.db
         .update(devices)
-        .set({ status: 'online', lastSeenAt: new Date() })
-        .where(eq(devices.id, device.id));
+        .set({
+          status: 'online',
+          lastSeenAt: now,
+          lastStatusRaw: data.rawPayload,
+          lastStatusAt: now,
+        })
+        .where(eq(devices.id, device.id))
+        .returning();
       await this.ackMatchingCommand(device, ['query_status'], data.rawPayload);
       this.notifications.broadcastDeviceData(device.ownerId, device.id, device.imei, 'status', data.rawPayload);
+      if (statusDevice) {
+        this.notifications.broadcastDeviceSettings(statusDevice);
+      }
       return;
     }
 
@@ -180,6 +204,14 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
       data.batteryPct != null
         ? Math.max(0, Math.min(100, Math.round(data.batteryPct)))
         : undefined;
+    const externalPowerConnected =
+      data.alarm === 'power_cut'
+        ? false
+        : data.externalPower !== undefined
+          ? data.externalPower
+          : accOn
+            ? true
+            : device.externalPowerConnected;
     const motionState: 'moving' | 'idle' | 'parked' =
       data.speedKmh >= 2 ? 'moving' : accOn ? 'idle' : 'parked';
 
@@ -217,6 +249,8 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
         lastSpeedKmh: data.speedKmh,
         lastCourse: data.course,
         batteryPct: batteryPct ?? device.batteryPct,
+        externalVoltageV: data.externalVoltageV ?? device.externalVoltageV,
+        externalPowerConnected,
         fuelPct: data.fuelPct ?? device.fuelPct,
         odometerKm: sql`${devices.odometerKm} + ${addedKm}`,
         lastSeenAt: recordedAt,
@@ -245,6 +279,8 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
     this.notifications.broadcastPosition(updatedDevice, {
       ...pos,
       batteryPct: updatedDevice.batteryPct,
+      externalVoltageV: updatedDevice.externalVoltageV,
+      externalPowerConnected: updatedDevice.externalPowerConnected,
     });
 
     if (data.commandAck) {
@@ -338,6 +374,16 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
       .update(commands)
       .set({ status: 'acked', responsePayload: rawPayload, ackedAt: now })
       .where(eq(commands.id, pendingCmd.id));
+    if (SETTING_COMMAND_TYPES.has(pendingCmd.commandType)) {
+      const [syncedDevice] = await this.db
+        .update(devices)
+        .set({ settingsSyncedAt: now })
+        .where(eq(devices.id, device.id))
+        .returning();
+      if (syncedDevice) {
+        this.notifications.broadcastDeviceSettings(syncedDevice);
+      }
+    }
     this.notifications.broadcastCommandResult(
       device.ownerId,
       device.id,

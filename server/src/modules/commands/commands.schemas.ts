@@ -50,3 +50,9 @@ export const sendCommandSchema = z.object({
     .optional(),
 });
 export type SendCommandInput = z.infer<typeof sendCommandSchema>;
+
+export const presetKeyEnum = z.enum(['max_tracking', 'balanced', 'battery_friendly']);
+export const applyPresetSchema = z.object({
+  preset: presetKeyEnum,
+});
+export type ApplyPresetInput = z.infer<typeof applyPresetSchema>;

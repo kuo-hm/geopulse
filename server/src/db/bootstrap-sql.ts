@@ -42,14 +42,24 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
       immobilized BOOLEAN NOT NULL DEFAULT FALSE,
       acc_on BOOLEAN NOT NULL DEFAULT FALSE,
       battery_pct INTEGER NOT NULL DEFAULT 100,
+      external_voltage_v DOUBLE PRECISION,
+      external_power_connected BOOLEAN,
       fuel_pct DOUBLE PRECISION,
       gsm_signal INTEGER,
       odometer_km DOUBLE PRECISION NOT NULL DEFAULT 0,
       overspeed_kmh INTEGER NOT NULL DEFAULT 120,
       move_radius_m INTEGER NOT NULL DEFAULT 200,
-      sleep_mode TEXT NOT NULL DEFAULT 'time',
+      sleep_mode TEXT NOT NULL DEFAULT 'shock',
       shock_sensitivity INTEGER NOT NULL DEFAULT 2,
       report_interval_s INTEGER NOT NULL DEFAULT 30,
+      active_preset TEXT NOT NULL DEFAULT 'balanced',
+      angle_upload_deg INTEGER NOT NULL DEFAULT 30,
+      distance_tracking_m INTEGER,
+      low_voltage_alarm_v DOUBLE PRECISION NOT NULL DEFAULT 11.8,
+      timezone_offset TEXT NOT NULL DEFAULT '+0',
+      last_status_raw TEXT,
+      last_status_at TIMESTAMPTZ,
+      settings_synced_at TIMESTAMPTZ,
       fuel_l_per_100km DOUBLE PRECISION NOT NULL DEFAULT 8.0,
       fuel_price_per_liter DOUBLE PRECISION NOT NULL DEFAULT 1.5,
       fuel_tank_capacity_l DOUBLE PRECISION NOT NULL DEFAULT 60.0,
@@ -60,6 +70,16 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
       last_seen_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS external_voltage_v DOUBLE PRECISION;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS external_power_connected BOOLEAN;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS active_preset TEXT NOT NULL DEFAULT 'balanced';
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS angle_upload_deg INTEGER NOT NULL DEFAULT 30;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS distance_tracking_m INTEGER;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS low_voltage_alarm_v DOUBLE PRECISION NOT NULL DEFAULT 11.8;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS timezone_offset TEXT NOT NULL DEFAULT '+0';
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS last_status_raw TEXT;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS last_status_at TIMESTAMPTZ;
+    ALTER TABLE devices ADD COLUMN IF NOT EXISTS settings_synced_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS devices_owner_idx ON devices (owner_id);
 
     CREATE TABLE IF NOT EXISTS device_shares (

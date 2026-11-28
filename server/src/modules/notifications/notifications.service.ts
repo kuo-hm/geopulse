@@ -59,6 +59,29 @@ export class NotificationsService {
     this.gateway.emitToDevice(deviceId, 'command_result', payload);
   }
 
+  broadcastDeviceSettings(device: Device) {
+    const payload = {
+      deviceId: device.id,
+      activePreset: device.activePreset,
+      reportIntervalS: device.reportIntervalS,
+      sleepMode: device.sleepMode,
+      angleUploadDeg: device.angleUploadDeg,
+      shockSensitivity: device.shockSensitivity,
+      moveRadiusM: device.moveRadiusM,
+      overspeedKmh: device.overspeedKmh,
+      distanceTrackingM: device.distanceTrackingM,
+      lowVoltageAlarmV: device.lowVoltageAlarmV,
+      timezoneOffset: device.timezoneOffset,
+      externalVoltageV: device.externalVoltageV,
+      externalPowerConnected: device.externalPowerConnected,
+      lastStatusRaw: device.lastStatusRaw,
+      lastStatusAt: device.lastStatusAt,
+      settingsSyncedAt: device.settingsSyncedAt,
+    };
+    this.gateway.emitToUser(device.ownerId, 'device_settings', payload);
+    this.gateway.emitToDevice(device.id, 'device_settings', payload);
+  }
+
   async dispatchAlert(device: Device, alert: Alert) {
     this.gateway.emitToUser(device.ownerId, 'alert', alert);
     this.gateway.emitToDevice(device.id, 'alert', alert);
@@ -76,13 +99,37 @@ export class NotificationsService {
       );
     }
 
-    // Mobile push notification hook (ready for FCM / Expo when mobile/ is built)
+    // Dispatch push notifications to registered mobile Expo tokens
     const tokens = await this.db.select().from(pushTokens).where(eq(pushTokens.userId, device.ownerId));
-    if (tokens.length > 0) {
-      this.logger.debug('Push notification queued for mobile tokens', {
-        count: tokens.length,
-        alertType: alert.type,
-        deviceId: device.id,
+    const expoTokens = tokens.filter((t) => t.provider === 'expo');
+    if (expoTokens.length > 0) {
+      const messages = expoTokens.map((t) => ({
+        to: t.token,
+        sound: 'default',
+        title: `${device.name} · ${alert.severity.toUpperCase()}`,
+        body: alert.message,
+        channelId: alert.severity === 'critical' ? 'critical-alarms' : 'telemetry-updates',
+        priority: alert.severity === 'critical' ? 'high' : 'normal',
+        data: {
+          alertId: alert.id,
+          deviceId: device.id,
+          type: alert.type,
+          severity: alert.severity,
+        },
+      }));
+
+      fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(messages),
+      }).catch((err: unknown) => {
+        this.logger.warn('Expo push delivery failed', {
+          error: err instanceof Error ? err.message : String(err),
+          deviceId: device.id,
+        });
       });
     }
   }

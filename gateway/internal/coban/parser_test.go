@@ -86,6 +86,38 @@ func TestParseBatteryPctFrame(t *testing.T) {
 	if !f.GPSValid || f.AccOn == nil || *f.AccOn {
 		t.Fatalf("unexpected telemetry fields: %+v", f)
 	}
+	if f.ExternalVoltageV != nil || f.ExternalPower != nil {
+		t.Fatalf("expected nil external voltage/power when absent, got %v / %v", f.ExternalVoltageV, f.ExternalPower)
+	}
+}
+
+func TestParseExternalVoltageAndPowerCut(t *testing.T) {
+	rawV := "imei:869220042217707,tracker,261127162538,100%,F,162538.000,A,3357.59522,N,00651.82311,W,0,0,0,0,12.6V;"
+	fv, err := ParseFrame(rawV)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fv.BatteryPct == nil || *fv.BatteryPct != 100 {
+		t.Fatalf("expected internal batteryPct=100, got %v", fv.BatteryPct)
+	}
+	if fv.ExternalVoltageV == nil || *fv.ExternalVoltageV != 12.6 {
+		t.Fatalf("expected externalVoltageV=12.6, got %v", fv.ExternalVoltageV)
+	}
+	if fv.ExternalPower == nil || !*fv.ExternalPower {
+		t.Fatalf("expected externalPower=true, got %v", fv.ExternalPower)
+	}
+
+	rawExt := "imei:869220042217707,tracker,261127162538,95%,F,162538.000,A,3357.59522,N,00651.82311,W,0,0,0,0,ext:13.8;"
+	fe, err := ParseFrame(rawExt)
+	if err != nil || fe.ExternalVoltageV == nil || *fe.ExternalVoltageV != 13.8 {
+		t.Fatalf("expected externalVoltageV=13.8, got %+v err=%v", fe, err)
+	}
+
+	rawCut := "imei:869220042217707,ac alarm,261127162538,100%,F,162538.000,A,3357.59522,N,00651.82311,W,0,0,0,0;"
+	fc, err := ParseFrame(rawCut)
+	if err != nil || fc.Alarm != "power_cut" || fc.ExternalPower == nil || *fc.ExternalPower {
+		t.Fatalf("expected power_cut with externalPower=false, got %+v err=%v", fc, err)
+	}
 }
 
 func TestBuildCommands(t *testing.T) {

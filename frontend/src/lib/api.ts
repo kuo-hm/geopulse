@@ -38,6 +38,9 @@ export interface AuthResponse {
   };
 }
 
+export type TrackerPresetKey = 'max_tracking' | 'balanced' | 'battery_friendly';
+export type ActivePresetValue = TrackerPresetKey | 'custom';
+
 export interface ApiDevice {
   id: number;
   imei: string;
@@ -51,6 +54,8 @@ export interface ApiDevice {
   lastSpeedKmh?: number | null;
   lastCourse?: number | null;
   batteryPct?: number | null;
+  externalVoltageV?: number | null;
+  externalPowerConnected?: boolean | null;
   fuelPct?: number | null;
   accOn?: boolean | null;
   immobilized?: boolean | null;
@@ -58,6 +63,18 @@ export interface ApiDevice {
   fuelLPer100Km?: number | null;
   fuelPricePerLiter?: number | null;
   overspeedKmh?: number | null;
+  moveRadiusM?: number | null;
+  sleepMode?: 'off' | 'time' | 'shock' | 'acc' | null;
+  shockSensitivity?: number | null;
+  reportIntervalS?: number | null;
+  activePreset?: ActivePresetValue | null;
+  angleUploadDeg?: number | null;
+  distanceTrackingM?: number | null;
+  lowVoltageAlarmV?: number | null;
+  timezoneOffset?: string | null;
+  lastStatusRaw?: string | null;
+  lastStatusAt?: string | null;
+  settingsSyncedAt?: string | null;
   lastSeenAt?: string | null;
 }
 
@@ -294,6 +311,16 @@ class ApiClient {
         ...(params ? { params } : {}),
       }),
     });
+  }
+
+  applyPreset(deviceId: number, preset: TrackerPresetKey) {
+    return this.request<{ preset: TrackerPresetKey; device: ApiDevice; commands: ApiCommand[] }>(
+      `/devices/${deviceId}/commands/preset`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ preset }),
+      },
+    );
   }
 
   listCommands(deviceId: number, limit = 50) {

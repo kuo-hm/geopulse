@@ -1,0 +1,138 @@
+import { io, type Socket } from 'socket.io-client';
+import { resolveWsBaseUrl } from './api';
+
+export interface SocketPositionPayload {
+  deviceId: number;
+  lat: number;
+  lon?: number;
+  lng?: number;
+  speedKmh: number;
+  course?: number;
+  accOn?: boolean;
+  batteryPct?: number;
+  externalVoltageV?: number | null;
+  externalPowerConnected?: boolean | null;
+  batteryMv?: number;
+  fuelPct?: number | null;
+  fuelLevelPct?: number | null;
+}
+
+export interface SocketDeviceSettingsPayload {
+  deviceId: number;
+  activePreset?: 'max_tracking' | 'balanced' | 'battery_friendly' | 'custom';
+  reportIntervalS?: number;
+  sleepMode?: 'off' | 'time' | 'shock' | 'acc';
+  angleUploadDeg?: number;
+  shockSensitivity?: number;
+  moveRadiusM?: number;
+  overspeedKmh?: number;
+  distanceTrackingM?: number | null;
+  lowVoltageAlarmV?: number;
+  timezoneOffset?: string;
+  externalVoltageV?: number | null;
+  externalPowerConnected?: boolean | null;
+  lastStatusRaw?: string | null;
+  lastStatusAt?: string | null;
+  settingsSyncedAt?: string | null;
+}
+
+export interface SocketStatusPayload {
+  deviceId: number;
+  imei?: string;
+  status?: 'online' | 'offline';
+  online?: boolean;
+}
+
+export interface SocketDeviceDataPayload {
+  deviceId: number;
+  imei: string;
+  frameType: string;
+  rawPayload: string;
+  receivedAt: string;
+}
+
+export interface SocketCommandResultPayload {
+  commandId: number;
+  deviceId: number;
+  status: string;
+  errorMsg?: string;
+  responsePayload?: string;
+  timestamp: string;
+}
+
+export interface SocketAlertPayload {
+  id: number;
+  deviceId: number;
+  type: string;
+  severity?: 'info' | 'warning' | 'critical';
+  message: string;
+  createdAt?: string;
+}
+
+export interface TelemetrySocketHandlers {
+  onConnectChange: (connected: boolean) => void;
+  onPosition: (payload: SocketPositionPayload) => void;
+  onDeviceStatus: (payload: SocketStatusPayload) => void;
+  onDeviceData: (payload: SocketDeviceDataPayload) => void;
+  onDeviceSettings?: (payload: SocketDeviceSettingsPayload) => void;
+  onCommandResult: (payload: SocketCommandResultPayload) => void;
+  onAlert: (payload: SocketAlertPayload) => void;
+}
+
+let socketInstance: Socket | null = null;
+
+export async function connectTelemetrySocket(
+  token: string,
+  activeDeviceId: number,
+  handlers: TelemetrySocketHandlers,
+): Promise<Socket> {
+  if (socketInstance) {
+    socketInstance.disconnect();
+    socketInstance = null;
+  }
+
+  const wsUrl = await resolveWsBaseUrl();
+  const socket = io(wsUrl, {
+    auth: { token },
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: 10,
+    reconnectionDelay: 1500,
+  });
+
+  socket.on('connect', () => {
+    handlers.onConnectChange(true);
+    if (activeDeviceId > 0) {
+      socket.emit('subscribe_device', activeDeviceId);
+    }
+  });
+
+  socket.on('disconnect', () => {
+    handlers.onConnectChange(false);
+  });
+
+  socket.on('position', handlers.onPosition);
+  socket.on('device_status', handlers.onDeviceStatus);
+  socket.on('device_data', handlers.onDeviceData);
+  if (handlers.onDeviceSettings) {
+    socket.on('device_settings', handlers.onDeviceSettings);
+  }
+  socket.on('command_result', handlers.onCommandResult);
+  socket.on('alert', handlers.onAlert);
+
+  socketInstance = socket;
+  return socket;
+}
+
+export function subscribeSocketDevice(deviceId: number) {
+  if (socketInstance?.connected && deviceId > 0) {
+    socketInstance.emit('subscribe_device', deviceId);
+  }
+}
+
+export function disconnectTelemetrySocket() {
+  if (socketInstance) {
+    socketInstance.disconnect();
+    socketInstance = null;
+  }
+}
