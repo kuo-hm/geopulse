@@ -43,25 +43,23 @@ export class MaintenanceService {
 
   private async resolveDeviceWithAction(
     deviceId: number,
-    action: 'read' | 'update',
-  ): Promise<DeviceWithAccess> {
+    ability: 'view' | 'control',
+  ): Promise<Device> {
     const user = this.authContext.requireUser();
     const [device] = await this.db.select().from(devices).where(eq(devices.id, deviceId));
     if (!device) throw new NotFoundException('Device not found');
 
-    let accessRole: 'owner' | 'viewer' | 'controller' | undefined =
-      device.ownerId === user.id ? 'owner' : undefined;
-    if (!accessRole) {
-      const [share] = await this.db
-        .select()
-        .from(deviceShares)
-        .where(and(eq(deviceShares.deviceId, deviceId), eq(deviceShares.sharedWithUserId, user.id)));
-      accessRole = share?.role;
-    }
+    const [share] =
+      device.ownerId === user.id
+        ? [null]
+        : await this.db
+            .select()
+            .from(deviceShares)
+            .where(and(eq(deviceShares.deviceId, deviceId), eq(deviceShares.sharedWithUserId, user.id)));
 
-    const withAccess: DeviceWithAccess = { ...device, accessRole };
-    await this.authorization.authorize(DevicePolicy, action, withAccess);
-    return withAccess;
+    const withAccess: DeviceWithAccess = { device, share };
+    await this.authorization.authorize(DevicePolicy, ability, withAccess);
+    return device;
   }
 
   private enrichAndSort(items: MaintenanceItem[], odometerKm: number): EnrichedMaintenanceItem[] {
@@ -81,7 +79,7 @@ export class MaintenanceService {
   }
 
   async list(deviceId: number) {
-    const device = await this.resolveDeviceWithAction(deviceId, 'read');
+    const device = await this.resolveDeviceWithAction(deviceId, 'view');
     const rawItems = await this.db
       .select()
       .from(maintenanceItems)
@@ -102,7 +100,7 @@ export class MaintenanceService {
   }
 
   async seedPreset(deviceId: number, input: SeedMaintenancePresetInput) {
-    const device = await this.resolveDeviceWithAction(deviceId, 'update');
+    const device = await this.resolveDeviceWithAction(deviceId, 'control');
     const templates = VOGE_CU525_PRESETS[input.profile];
 
     const existing = await this.db
@@ -158,7 +156,7 @@ export class MaintenanceService {
   }
 
   async create(deviceId: number, input: CreateMaintenanceItemInput) {
-    const device = await this.resolveDeviceWithAction(deviceId, 'update');
+    const device = await this.resolveDeviceWithAction(deviceId, 'control');
     if (input.intervalKm == null && input.intervalMonths == null) {
       throw new BadRequestException('Provide at least intervalKm or intervalMonths');
     }
@@ -196,7 +194,7 @@ export class MaintenanceService {
   }
 
   async update(deviceId: number, itemId: number, input: UpdateMaintenanceItemInput) {
-    const device = await this.resolveDeviceWithAction(deviceId, 'update');
+    const device = await this.resolveDeviceWithAction(deviceId, 'control');
     const [existing] = await this.db
       .select()
       .from(maintenanceItems)
@@ -240,7 +238,7 @@ export class MaintenanceService {
   }
 
   async remove(deviceId: number, itemId: number) {
-    await this.resolveDeviceWithAction(deviceId, 'update');
+    await this.resolveDeviceWithAction(deviceId, 'control');
     const [existing] = await this.db
       .select()
       .from(maintenanceItems)
@@ -251,7 +249,7 @@ export class MaintenanceService {
   }
 
   async logService(deviceId: number, itemId: number, input: LogMaintenanceServiceInput) {
-    const device = await this.resolveDeviceWithAction(deviceId, 'update');
+    const device = await this.resolveDeviceWithAction(deviceId, 'control');
     const [item] = await this.db
       .select()
       .from(maintenanceItems)
@@ -301,7 +299,7 @@ export class MaintenanceService {
   }
 
   async listLogs(deviceId: number, limit = 30) {
-    await this.resolveDeviceWithAction(deviceId, 'read');
+    await this.resolveDeviceWithAction(deviceId, 'view');
     const clamped = Math.max(1, Math.min(100, limit));
     const rows = await this.db
       .select({
