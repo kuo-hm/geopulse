@@ -134,7 +134,7 @@ const SHARED_VOGE_CU525_ITEMS: MaintenancePresetTemplate[] = [
     intervalMonths: 1,
     warnBeforeKm: 200,
     warnBeforeDays: 5,
-    notes: '225 kPa (32.6 psi) Front & Rear; Front 130/90-16, Rear 150/80-16; check TWI (pp. 7, 58)',
+    notes: '32.6 PSI (2.25 bar) Front & Rear; Front 130/90-16, Rear 150/80-16; check TWI (pp. 7, 58)',
   },
 ];
 

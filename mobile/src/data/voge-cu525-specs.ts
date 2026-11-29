@@ -7,9 +7,9 @@ export const VOGE_CU525_SPEC_GROUPS: SpecGroup[] = [
   {
     title: 'Tires & Pressure (Manual pp. 7, 58)',
     rows: [
-      { label: 'Front Tire', value: '130/90 - 16 M/C (4PR) 67H · Hub 3.0×16' },
-      { label: 'Rear Tire', value: '150/80 - 16 M/C (4PR) 71H · Hub 3.5×16' },
-      { label: 'Cold Pressure (F & R)', value: '225 kPa (2.25 bar / 32.6 psi)' },
+      { label: 'Front Tire Size', value: '130/90 - 16 (67H) · Rim 3.0×16' },
+      { label: 'Rear Tire Size', value: '150/80 - 16 (71H) · Rim 3.5×16' },
+      { label: 'Cold Pressure (F & R)', value: '32.6 PSI (2.25 bar)' },
     ],
   },
   {
@@ -19,7 +19,7 @@ export const VOGE_CU525_SPEC_GROUPS: SpecGroup[] = [
       { label: 'Oil Capacity', value: '2.9 L w/ filter · 2.5 L w/o · 2.7 L overhaul' },
       { label: 'Coolant', value: '1.8 L Glycol (-45°C), flush every 2 yrs' },
       { label: 'Brake Fluid', value: 'DOT 4, flush every 2 yrs' },
-      { label: 'Fuel Tank & Grade', value: '15.0 L · Unleaded 92#+ (low light ~2.2 L)' },
+      { label: 'Fuel Tank & Petrol', value: '15.0 L · Sans Plomb 95+ (reserve ~2.2 L)' },
     ],
   },
   {
@@ -28,8 +28,8 @@ export const VOGE_CU525_SPEC_GROUPS: SpecGroup[] = [
       { label: 'Drive Belt', value: '1848-11M-29 (168T) · Tension 50–54 Hz' },
       { label: 'Belt Circlip Gap', value: '0.4 ± 0.3 mm' },
       { label: 'Engine', value: '494 cc Inline-Twin, 8-valve, 11.5:1, EFI' },
-      { label: 'Power / Torque', value: '35 kW @ 8500 rpm · 44.5 N·m @ 7000 rpm' },
-      { label: 'Idle Speed', value: '1300 ± 100 r/min' },
+      { label: 'Power / Torque', value: '47 HP (35 kW) @ 8,500 rpm · 44.5 N·m @ 7,000 rpm' },
+      { label: 'Top Speed / Idle', value: '160 km/h · Idle 1,300 ± 100 rpm' },
       { label: 'Spark Plug', value: 'CPR8EA-9 · Gap 0.6–0.8 mm' },
       { label: 'Valves (Cold)', value: 'In 0.16 ± 0.03 mm · Ex 0.27 ± 0.03 mm' },
     ],
@@ -38,8 +38,8 @@ export const VOGE_CU525_SPEC_GROUPS: SpecGroup[] = [
     title: 'Electrical & Fuses (Manual pp. 22, 44, 60, 64)',
     rows: [
       { label: 'Battery', value: '12V 8Ah MF (charge <12.6V; 14.5±0.3V ≤1A)' },
-      { label: 'Fuses F1–F3', value: 'F1 30A Main · F2 15A IGN · F3 15A ABS9' },
-      { label: 'Fuses F4–F6', value: 'F4 25A ABS18 · F5 10A Fan · F6 15A Relay' },
+      { label: 'Fuses F1–F3', value: 'F1: 30A Main · F2: 15A IGN · F3: 15A ABS9' },
+      { label: 'Fuses F4–F6', value: 'F4: 25A ABS18 · F5: 10A Fan · F6: 15A Relay' },
       { label: 'USB Port', value: '18W (5V/3.4A, 9V/2A, 12V/1.5A)' },
     ],
   },
@@ -57,8 +57,8 @@ export const VOGE_CU525_SPEC_GROUPS: SpecGroup[] = [
   {
     title: 'Dimensions & Weights (Manual pp. 4, 7)',
     rows: [
-      { label: 'L × W × H / Wheelbase', value: '2225 × 845 × 1105 mm / 1480 mm' },
-      { label: 'Seat / Clearance', value: '710 mm / 160 mm' },
+      { label: 'L × W × H / Wheelbase', value: '222.5 × 84.5 × 110.5 cm / 148 cm' },
+      { label: 'Seat / Clearance', value: '71 cm / 16 cm' },
       { label: 'Weights', value: '178 kg curb · 180 kg max load · 328 kg GVW' },
     ],
   },
