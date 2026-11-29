@@ -473,6 +473,12 @@ export default function DashboardCockpitPage() {
             >
               Reports
             </Link>
+            <Link
+              href="/dashboard/maintenance"
+              className="rounded-lg px-3.5 py-1.5 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/60 hover:text-zinc-100"
+            >
+              Maintenance
+            </Link>
           </nav>
 
           <div className="flex items-center gap-2">
@@ -530,6 +536,12 @@ export default function DashboardCockpitPage() {
             className="rounded-md border border-zinc-800 bg-[#0d1117]/85 px-2.5 py-1 text-[11px] text-zinc-300 backdrop-blur-md"
           >
             Reports
+          </Link>
+          <Link
+            href="/dashboard/maintenance"
+            className="rounded-md border border-zinc-800 bg-[#0d1117]/85 px-2.5 py-1 text-[11px] text-zinc-300 backdrop-blur-md"
+          >
+            Service
           </Link>
         </div>
       </header>

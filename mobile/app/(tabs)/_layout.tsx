@@ -81,6 +81,15 @@ export default function TabsLayout() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="maintenance"
+        options={{
+          title: 'Service',
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="build-outline" size={size} color={String(color)} />
+          ),
+        }}
+      />
     </Tabs>
   );
 }
