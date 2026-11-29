@@ -16,6 +16,7 @@ import { CommandsModule } from './modules/commands/commands.module.js';
 import { DevicesModule } from './modules/devices/devices.module.js';
 import { GeofencesModule } from './modules/geofences/geofences.module.js';
 import { IngestionModule } from './modules/ingestion/ingestion.module.js';
+import { MaintenanceModule } from './modules/maintenance/maintenance.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { ObserveModule } from './observe.js';
@@ -70,6 +71,7 @@ import { RedisModule } from './redis/redis.module.js';
     DevicesModule,
     CommandsModule,
     GeofencesModule,
+    MaintenanceModule,
     ReportsModule,
     AlertsModule,
     NotificationsModule,

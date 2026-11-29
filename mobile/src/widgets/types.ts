@@ -35,3 +35,20 @@ export interface FleetAlertsWidgetProps {
   latestAlertTitle: string;
   latestAlertTime: string;
 }
+
+export interface MaintenanceWidgetItem {
+  name: string;
+  rightLabel: string;
+  progressPct: number;
+  status: 'unconfigured' | 'ok' | 'due_soon' | 'overdue';
+}
+
+export interface MaintenanceWidgetProps {
+  deviceId: number;
+  deviceName: string;
+  odometerKm: number;
+  overdueCount: number;
+  dueSoonCount: number;
+  items: MaintenanceWidgetItem[];
+  updatedAtLabel: string;
+}

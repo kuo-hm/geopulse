@@ -20,11 +20,13 @@ import {
   Terminal,
   Trash2,
   Unlock,
+  Wrench,
   X,
 } from 'lucide-react';
 import { PulseWaveLogo } from '@/components/brand-logo';
 import { CobanCommandModal } from '@/components/coban-command-modal';
 import { FuelModal } from '@/components/fuel-modal';
+import { MaintenanceModal } from '@/components/maintenance-modal';
 import { TacticalMapControls } from '@/components/tactical-map-controls';
 import { VehicleMarker } from '@/components/vehicle-marker';
 import { api, type CobanCommandType } from '@/lib/api';
@@ -75,6 +77,8 @@ export default function DashboardCockpitPage() {
   const [commandsModalOpen, setCommandsModalOpen] = useState(false);
   const [commandsModalTab, setCommandsModalTab] = useState<'presets' | 'send' | 'history'>('presets');
   const [fuelModalOpen, setFuelModalOpen] = useState(false);
+  const [maintenanceModalOpen, setMaintenanceModalOpen] = useState(false);
+  const [maintenanceBadge, setMaintenanceBadge] = useState<{ overdue: number; dueSoon: number } | null>(null);
   const [bindModalOpen, setBindModalOpen] = useState(false);
   const [newImei, setNewImei] = useState('');
   const [newName, setNewName] = useState('');
@@ -723,6 +727,34 @@ export default function DashboardCockpitPage() {
                 {activeDevice.reportIntervalS ?? 30}s · {activeDevice.sleepMode ?? 'shock'}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setMaintenanceModalOpen(true)}
+              className="mt-2 flex w-full cursor-pointer items-center justify-between rounded-lg border border-zinc-800 bg-[#0d1015]/80 px-2.5 py-1.5 text-[11px] transition hover:border-cyan-500/40"
+            >
+              <span className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                <Wrench className="h-3.5 w-3.5 text-cyan-400" />
+                Maintenance &amp; CU525 Specs
+              </span>
+              {maintenanceBadge && (maintenanceBadge.overdue > 0 || maintenanceBadge.dueSoon > 0) ? (
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                    maintenanceBadge.overdue > 0
+                      ? 'bg-rose-500/20 text-rose-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {maintenanceBadge.overdue > 0
+                    ? `${maintenanceBadge.overdue} OVERDUE`
+                    : `${maintenanceBadge.dueSoon} DUE`}
+                </span>
+              ) : (
+                <span className="font-mono-tabular text-[10px] text-zinc-400">
+                  {Math.round(activeDevice.odometerKm ?? 0).toLocaleString()} km
+                </span>
+              )}
+            </button>
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-zinc-700/80 bg-[#151a22]/60 p-4 text-center">
@@ -1146,6 +1178,14 @@ export default function DashboardCockpitPage() {
 
       {fuelModalOpen && activeDevice && (
         <FuelModal device={activeDevice} onClose={() => setFuelModalOpen(false)} />
+      )}
+
+      {maintenanceModalOpen && activeDevice && (
+        <MaintenanceModal
+          device={activeDevice}
+          onClose={() => setMaintenanceModalOpen(false)}
+          onUpdated={(s) => setMaintenanceBadge({ overdue: s.overdueCount, dueSoon: s.dueSoonCount })}
+        />
       )}
     </div>
   );

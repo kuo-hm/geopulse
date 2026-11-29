@@ -1,5 +1,5 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
-import type { ApiAlert } from '../lib/api';
+import type { ApiAlert, ApiMaintenanceSummary } from '../lib/api';
 import type { VehicleTelemetry } from '../store/TelemetryProvider';
 
 function formatRelativeTime(iso?: string | null): string {
@@ -100,6 +100,57 @@ export async function syncAllWidgets(
       alertCount: unread.length,
       latestAlertTitle: latest ? latest.message : 'All systems nominal',
       latestAlertTime: latest ? formatRelativeTime(latest.createdAt) : 'Just now',
+    });
+  } catch {
+    // Widget runtime unavailable
+  }
+}
+
+export async function syncMaintenanceWidget(
+  deviceName: string,
+  summary: ApiMaintenanceSummary,
+): Promise<void> {
+  if (!isWidgetsNativeAvailable()) return;
+
+  try {
+    const { MaintenanceWidget } = require('./MaintenanceWidget') as typeof import('./MaintenanceWidget');
+
+    const top3 = summary.items
+      .filter((i) => i.enabled)
+      .slice(0, 3)
+      .map((item) => {
+        let rightLabel = 'SET LAST';
+        if (item.status !== 'unconfigured') {
+          if (item.remainingKm != null) {
+            rightLabel =
+              item.remainingKm <= 0
+                ? `${Math.abs(Math.round(item.remainingKm))}km OVER`
+                : `${Math.round(item.remainingKm)}km left`;
+          } else if (item.remainingDays != null) {
+            rightLabel =
+              item.remainingDays <= 0
+                ? `${Math.abs(item.remainingDays)}d OVER`
+                : `${item.remainingDays}d left`;
+          } else {
+            rightLabel = 'OK';
+          }
+        }
+        return {
+          name: item.name,
+          rightLabel,
+          progressPct: item.progressPct,
+          status: item.status,
+        };
+      });
+
+    MaintenanceWidget.updateSnapshot({
+      deviceId: summary.deviceId,
+      deviceName,
+      odometerKm: summary.odometerKm,
+      overdueCount: summary.overdueCount,
+      dueSoonCount: summary.dueSoonCount,
+      items: top3,
+      updatedAtLabel: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     });
   } catch {
     // Widget runtime unavailable

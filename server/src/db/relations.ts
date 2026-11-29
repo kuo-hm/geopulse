@@ -16,6 +16,16 @@ export const relations = defineRelations(schema, (r) => ({
     shares: r.many.deviceShares(),
     alerts: r.many.alerts(),
     commands: r.many.commands(),
+    maintenanceItems: r.many.maintenanceItems(),
+    maintenanceLogs: r.many.maintenanceLogs(),
+  },
+  maintenanceItems: {
+    device: r.one.devices({ from: r.maintenanceItems.deviceId, to: r.devices.id }),
+    logs: r.many.maintenanceLogs(),
+  },
+  maintenanceLogs: {
+    item: r.one.maintenanceItems({ from: r.maintenanceLogs.itemId, to: r.maintenanceItems.id }),
+    device: r.one.devices({ from: r.maintenanceLogs.deviceId, to: r.devices.id }),
   },
   deviceShares: {
     device: r.one.devices({ from: r.deviceShares.deviceId, to: r.devices.id }),

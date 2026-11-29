@@ -129,6 +129,19 @@ export default ({ config }: ConfigContext): ExpoConfig =>
               supportedFamilies: ['systemSmall', 'systemMedium'],
             },
           },
+          {
+            name: 'MaintenanceWidget',
+            displayName: 'GeoPulse Maintenance',
+            description: 'Upcoming Voge CU525 oil, belt, brake, and filter intervals.',
+            android: {
+              targetCellWidth: 4,
+              targetCellHeight: 2,
+              resizeMode: 'both',
+            },
+            ios: {
+              supportedFamilies: ['systemSmall', 'systemMedium'],
+            },
+          },
         ],
       },
     ],

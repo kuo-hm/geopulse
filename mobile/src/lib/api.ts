@@ -58,6 +58,51 @@ export interface AuthResponse {
 
 export type TrackerPresetKey = 'max_tracking' | 'balanced' | 'battery_friendly';
 export type ActivePresetValue = TrackerPresetKey | 'custom';
+
+export interface ApiMaintenanceItem {
+  id: number;
+  deviceId: number;
+  key: string;
+  name: string;
+  category: 'engine' | 'drivetrain' | 'brakes' | 'fluids' | 'chassis' | 'other';
+  intervalKm: number | null;
+  intervalMonths: number | null;
+  warnBeforeKm: number;
+  warnBeforeDays: number;
+  lastServiceKm: number | null;
+  lastServiceAt: string | null;
+  notes: string | null;
+  alertState: 'ok' | 'due_soon' | 'overdue';
+  enabled: boolean;
+  status: 'unconfigured' | 'ok' | 'due_soon' | 'overdue';
+  nextDueKm: number | null;
+  remainingKm: number | null;
+  nextDueAt: string | null;
+  remainingDays: number | null;
+  progressPct: number;
+}
+
+export interface ApiMaintenanceSummary {
+  deviceId: number;
+  odometerKm: number;
+  overdueCount: number;
+  dueSoonCount: number;
+  okCount: number;
+  unconfiguredCount: number;
+  items: ApiMaintenanceItem[];
+}
+
+export interface ApiMaintenanceLog {
+  id: number;
+  itemId: number;
+  deviceId: number;
+  itemName: string;
+  category: string;
+  serviceKm: number;
+  serviceAt: string;
+  cost: number | null;
+  notes: string | null;
+}
 export type FuelProfileKey = 'voge_cu525' | 'motorcycle_generic' | 'car_generic' | 'custom';
 
 export interface ApiFuelLog {
@@ -657,6 +702,69 @@ class MobileApiClient {
 
   removePushToken(id: number) {
     return this.request<void>(`/notifications/push-tokens/${id}`, { method: 'DELETE' });
+  }
+
+  getMaintenance(deviceId: number) {
+    return this.request<ApiMaintenanceSummary>(`/devices/${deviceId}/maintenance`);
+  }
+
+  seedMaintenancePreset(
+    deviceId: number,
+    profile: 'voge_cu525_belt' | 'voge_cu525_chain' = 'voge_cu525_belt',
+  ) {
+    return this.request<ApiMaintenanceSummary>(`/devices/${deviceId}/maintenance/preset`, {
+      method: 'POST',
+      body: JSON.stringify({ profile }),
+    });
+  }
+
+  createMaintenanceItem(
+    deviceId: number,
+    payload: {
+      name: string;
+      category?: 'engine' | 'drivetrain' | 'brakes' | 'fluids' | 'chassis' | 'other';
+      intervalKm?: number | null;
+      intervalMonths?: number | null;
+      warnBeforeKm?: number;
+      warnBeforeDays?: number;
+      lastServiceKm?: number | null;
+      lastServiceAt?: string | null;
+      notes?: string | null;
+    },
+  ) {
+    return this.request<ApiMaintenanceItem>(`/devices/${deviceId}/maintenance`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteMaintenanceItem(deviceId: number, itemId: number) {
+    return this.request<void>(`/devices/${deviceId}/maintenance/${itemId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  logMaintenanceService(
+    deviceId: number,
+    itemId: number,
+    payload: {
+      serviceKm: number;
+      serviceAt?: string;
+      cost?: number | null;
+      notes?: string | null;
+    },
+  ) {
+    return this.request<{ log: ApiMaintenanceLog; item: ApiMaintenanceItem }>(
+      `/devices/${deviceId}/maintenance/${itemId}/log`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  getMaintenanceLogs(deviceId: number, limit = 30) {
+    return this.request<ApiMaintenanceLog[]>(`/devices/${deviceId}/maintenance/logs?limit=${limit}`);
   }
 }
 

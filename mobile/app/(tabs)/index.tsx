@@ -18,11 +18,13 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaintenanceModal } from '../../src/components/MaintenanceModal';
 import { type MapLayerType, TacticalMap } from '../../src/components/TacticalMap';
-import { api, type ApiFuelLog } from '../../src/lib/api';
+import { api, type ApiFuelLog, type ApiMaintenanceSummary } from '../../src/lib/api';
 import { authenticateWithBiometrics } from '../../src/lib/biometrics';
 import { useTelemetry } from '../../src/store/TelemetryProvider';
 import { COLORS, MONO_FONT, TABULAR_NUMS } from '../../src/theme/tokens';
+import { syncMaintenanceWidget } from '../../src/widgets/widget-sync';
 
 export default function CockpitScreen() {
   const router = useRouter();
@@ -59,6 +61,8 @@ export default function CockpitScreen() {
   const [odoModalOpen, setOdoModalOpen] = useState(false);
   const [odoInput, setOdoInput] = useState('');
   const [odoSaving, setOdoSaving] = useState(false);
+  const [maintenanceModalOpen, setMaintenanceModalOpen] = useState(false);
+  const [maintenanceBadge, setMaintenanceBadge] = useState<{ overdue: number; dueSoon: number } | null>(null);
 
   const cycleLayer = () => {
     setMapLayer((prev) =>
@@ -536,6 +540,32 @@ export default function CockpitScreen() {
               </Text>
             </Pressable>
 
+            <Pressable
+              onPress={() => setMaintenanceModalOpen(true)}
+              style={styles.presetPillRow}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="build-outline" size={14} color={COLORS.cyan} />
+                <Text style={styles.presetPillMode}>MAINTENANCE &amp; CU525 SPECS</Text>
+              </View>
+              <Text
+                style={[
+                  styles.presetPillMeta,
+                  maintenanceBadge && maintenanceBadge.overdue > 0
+                    ? { color: COLORS.rose, fontWeight: '700' }
+                    : maintenanceBadge && maintenanceBadge.dueSoon > 0
+                      ? { color: COLORS.amber, fontWeight: '700' }
+                      : undefined,
+                ]}
+              >
+                {maintenanceBadge && maintenanceBadge.overdue > 0
+                  ? `${maintenanceBadge.overdue} OVERDUE`
+                  : maintenanceBadge && maintenanceBadge.dueSoon > 0
+                    ? `${maintenanceBadge.dueSoon} DUE SOON`
+                    : `${Math.round(activeDevice.odometerKm ?? 0).toLocaleString()} km`}
+              </Text>
+            </Pressable>
+
             <View style={styles.quickRow}>
               <Pressable
                 disabled={sendingCmd !== null}
@@ -791,6 +821,18 @@ export default function CockpitScreen() {
           </View>
         </View>
       </Modal>
+
+      <MaintenanceModal
+        visible={maintenanceModalOpen}
+        device={activeDevice}
+        onClose={() => setMaintenanceModalOpen(false)}
+        onUpdated={(s: ApiMaintenanceSummary) => {
+          setMaintenanceBadge({ overdue: s.overdueCount, dueSoon: s.dueSoonCount });
+          if (activeDevice) {
+            void syncMaintenanceWidget(activeDevice.name, s);
+          }
+        }}
+      />
     </View>
   );
 }

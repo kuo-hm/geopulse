@@ -2,7 +2,7 @@ import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 import { api } from '../lib/api';
 import { getAccessToken, getStoredActiveDeviceId } from '../lib/auth-storage';
-import { syncAllWidgets } from './widget-sync';
+import { syncAllWidgets, syncMaintenanceWidget } from './widget-sync';
 
 export const WIDGET_SYNC_TASK = 'GEOPULSE_WIDGET_SYNC';
 
@@ -52,6 +52,15 @@ TaskManager.defineTask(WIDGET_SYNC_TASK, async () => {
         : (mapped[0]?.id ?? 0);
 
     await syncAllWidgets(mapped, activeId, alertsRes.items);
+    const activeDev = mapped.find((d) => d.id === activeId);
+    if (activeDev) {
+      try {
+        const maint = await api.getMaintenance(activeDev.id);
+        await syncMaintenanceWidget(activeDev.name, maint);
+      } catch {
+        // Ignore if server not yet migrated
+      }
+    }
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;

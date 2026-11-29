@@ -195,6 +195,38 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
     ALTER TABLE commands ADD COLUMN IF NOT EXISTS acked_at TIMESTAMPTZ;
     ALTER TABLE commands ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS commands_device_status_idx ON commands (device_id, status, id);
+
+    CREATE TABLE IF NOT EXISTS maintenance_items (
+      id SERIAL PRIMARY KEY,
+      device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+      key TEXT NOT NULL,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'other',
+      interval_km DOUBLE PRECISION,
+      interval_months INTEGER,
+      warn_before_km DOUBLE PRECISION NOT NULL DEFAULT 500,
+      warn_before_days INTEGER NOT NULL DEFAULT 14,
+      last_service_km DOUBLE PRECISION,
+      last_service_at TIMESTAMPTZ,
+      notes TEXT,
+      alert_state TEXT NOT NULL DEFAULT 'ok',
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS maintenance_items_device_idx ON maintenance_items (device_id, enabled);
+
+    CREATE TABLE IF NOT EXISTS maintenance_logs (
+      id SERIAL PRIMARY KEY,
+      item_id INTEGER NOT NULL REFERENCES maintenance_items(id) ON DELETE CASCADE,
+      device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+      service_km DOUBLE PRECISION NOT NULL,
+      service_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      cost DOUBLE PRECISION,
+      notes TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS maintenance_logs_device_idx ON maintenance_logs (device_id, service_at);
   `);
 
   try {

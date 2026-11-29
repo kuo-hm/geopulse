@@ -238,6 +238,50 @@ export const fuelLogs = pgTable(
   (t) => [index('fuel_logs_device_idx').on(t.deviceId, t.recordedAt)],
 );
 
+export const maintenanceItems = pgTable(
+  'maintenance_items',
+  {
+    id: serial('id').primaryKey(),
+    deviceId: integer('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    category: text('category').$type<'engine' | 'drivetrain' | 'brakes' | 'fluids' | 'chassis' | 'other'>().notNull().default('other'),
+    intervalKm: doublePrecision('interval_km'),
+    intervalMonths: integer('interval_months'),
+    warnBeforeKm: doublePrecision('warn_before_km').notNull().default(500),
+    warnBeforeDays: integer('warn_before_days').notNull().default(14),
+    lastServiceKm: doublePrecision('last_service_km'),
+    lastServiceAt: timestamp('last_service_at', { withTimezone: true }),
+    notes: text('notes'),
+    alertState: text('alert_state').$type<'ok' | 'due_soon' | 'overdue'>().notNull().default('ok'),
+    enabled: boolean('enabled').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('maintenance_items_device_idx').on(t.deviceId, t.enabled)],
+);
+
+export const maintenanceLogs = pgTable(
+  'maintenance_logs',
+  {
+    id: serial('id').primaryKey(),
+    itemId: integer('item_id')
+      .notNull()
+      .references(() => maintenanceItems.id, { onDelete: 'cascade' }),
+    deviceId: integer('device_id')
+      .notNull()
+      .references(() => devices.id, { onDelete: 'cascade' }),
+    serviceKm: doublePrecision('service_km').notNull(),
+    serviceAt: timestamp('service_at', { withTimezone: true }).notNull().defaultNow(),
+    cost: doublePrecision('cost'),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('maintenance_logs_device_idx').on(t.deviceId, t.serviceAt)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Device = typeof devices.$inferSelect;
 export type DeviceShare = typeof deviceShares.$inferSelect;
@@ -248,3 +292,5 @@ export type Alert = typeof alerts.$inferSelect;
 export type Command = typeof commands.$inferSelect;
 export type PushToken = typeof pushTokens.$inferSelect;
 export type FuelLog = typeof fuelLogs.$inferSelect;
+export type MaintenanceItem = typeof maintenanceItems.$inferSelect;
+export type MaintenanceLog = typeof maintenanceLogs.$inferSelect;

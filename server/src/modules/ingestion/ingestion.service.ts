@@ -9,6 +9,7 @@ import { alerts, commands, devices, positions, type Device } from '../../db/sche
 import { RedisService } from '../../redis/redis.service.js';
 import { CommandsService, getAckTimeoutMs } from '../commands/commands.service.js';
 import { GeofencesService } from '../geofences/geofences.service.js';
+import { MaintenanceService } from '../maintenance/maintenance.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { computeSegmentFuelL, estimateRemainingRangeKm } from '../reports/fuel-model.js';
 import { haversineKm } from '../reports/reports.service.js';
@@ -63,6 +64,7 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
     private readonly redis: RedisService,
     private readonly commandsService: CommandsService,
     private readonly geofencesService: GeofencesService,
+    private readonly maintenanceService: MaintenanceService,
     private readonly notifications: NotificationsService,
   ) {}
 
@@ -425,6 +427,10 @@ export class IngestionService implements OnModuleInit, OnModuleDestroy {
           recordedAt,
         });
       }
+    }
+
+    if (addedKm > 0) {
+      await this.maintenanceService.evaluateAlertsForDevice(updatedDevice);
     }
   }
 
