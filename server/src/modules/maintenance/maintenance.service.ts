@@ -113,7 +113,7 @@ export class MaintenanceService {
     const oppositeKeys =
       input.profile === 'voge_cu525_belt'
         ? ['drive_chain_lube', 'drive_chain_replace']
-        : ['drive_belt'];
+        : ['drive_belt', 'drive_belt_replace'];
     for (const oppKey of oppositeKeys) {
       const opp = existing.find((e) => e.key === oppKey);
       if (opp && opp.enabled) {

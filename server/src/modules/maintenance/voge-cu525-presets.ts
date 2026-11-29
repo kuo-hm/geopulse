@@ -138,16 +138,28 @@ const SHARED_VOGE_CU525_ITEMS: MaintenancePresetTemplate[] = [
   },
 ];
 
-const BELT_ITEM: MaintenancePresetTemplate = {
-  key: 'drive_belt',
-  name: 'Driving Belt Tension & Check',
-  category: 'drivetrain',
-  intervalKm: 5000,
-  intervalMonths: 12,
-  warnBeforeKm: 500,
-  warnBeforeDays: 14,
-  notes: 'Belt 1848-11M-29 (168T); tension 50-54 Hz; 1st check 3,000 km then every 5,000 km (pp. 7, 39, 57)',
-};
+const BELT_ITEMS: MaintenancePresetTemplate[] = [
+  {
+    key: 'drive_belt',
+    name: 'Driving Belt Tension & Check',
+    category: 'drivetrain',
+    intervalKm: 5000,
+    intervalMonths: 12,
+    warnBeforeKm: 500,
+    warnBeforeDays: 14,
+    notes: 'Belt 1848-11M-29 (168T); tension 50-54 Hz; 1st check 3,000 km then every 5,000 km (pp. 7, 39, 57)',
+  },
+  {
+    key: 'drive_belt_replace',
+    name: 'Driving Belt Replacement',
+    category: 'drivetrain',
+    intervalKm: 35000,
+    intervalMonths: 48,
+    warnBeforeKm: 2000,
+    warnBeforeDays: 60,
+    notes: 'Belt 1848-11M-29 (168T); replace sooner if frayed, cracked, or damaged by gravel/sand (pp. 7, 57)',
+  },
+];
 
 const CHAIN_ITEMS: MaintenancePresetTemplate[] = [
   {
@@ -175,7 +187,7 @@ const CHAIN_ITEMS: MaintenancePresetTemplate[] = [
 export const VOGE_CU525_PRESETS: Record<MaintenancePresetProfile, MaintenancePresetTemplate[]> = {
   voge_cu525_belt: [
     SHARED_VOGE_CU525_ITEMS[0],
-    BELT_ITEM,
+    ...BELT_ITEMS,
     ...SHARED_VOGE_CU525_ITEMS.slice(1),
   ],
   voge_cu525_chain: [
