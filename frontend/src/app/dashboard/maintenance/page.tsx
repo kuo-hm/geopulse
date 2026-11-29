@@ -43,6 +43,7 @@ export default function MaintenancePage() {
     api
       .listDevices()
       .then((list) => {
+        if (!Array.isArray(list) || list.length === 0) return;
         setDevices(
           list.map((d) => ({
             id: d.id,
@@ -80,9 +81,14 @@ export default function MaintenancePage() {
             trail: [],
           })),
         );
+        if (!activeDeviceId) {
+          setActiveDeviceId(list[0].id);
+        }
       })
-      .catch(() => undefined);
-  }, [devices.length, setDevices]);
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load devices');
+      });
+  }, [devices.length, activeDeviceId, setActiveDeviceId, setDevices]);
 
   const activeDevice = useMemo(
     () => devices.find((d) => d.id === activeDeviceId) ?? devices[0],
@@ -328,11 +334,11 @@ export default function MaintenancePage() {
             ))}
           </div>
 
-          {tab === 'schedule' && activeDevice && (
+          {tab === 'schedule' && (
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !activeDevice}
                 onClick={() => handleSeedPreset('voge_cu525_belt')}
                 className="cursor-pointer rounded-lg border border-cyan-500/40 bg-cyan-500/20 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/30 disabled:opacity-50"
               >
@@ -340,7 +346,7 @@ export default function MaintenancePage() {
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !activeDevice}
                 onClick={() => handleSeedPreset('voge_cu525_chain')}
                 className="cursor-pointer rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:bg-zinc-700 disabled:opacity-50"
               >
@@ -348,8 +354,9 @@ export default function MaintenancePage() {
               </button>
               <button
                 type="button"
+                disabled={!activeDevice}
                 onClick={() => setAddOpen((v) => !v)}
-                className="flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                className="flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Custom Item
