@@ -57,8 +57,8 @@ export class MaintenanceService {
             .from(deviceShares)
             .where(and(eq(deviceShares.deviceId, deviceId), eq(deviceShares.sharedWithUserId, user.id)));
 
-    const withAccess: DeviceWithAccess = { device, share };
-    await this.authorization.authorize(DevicePolicy, ability, withAccess);
+    const withAccess: DeviceWithAccess = { device, share: share ?? null };
+    await this.authorization.authorize(DevicePolicy, ability, user, withAccess);
     return device;
   }
 
