@@ -13,20 +13,19 @@ func BuildCommand(imei, commandType string, params map[string]any) (string, erro
 
 	switch strings.ToLower(commandType) {
 	case "reset_factory":
-		return fmt.Sprintf("**,imei:%s,A;", imei), nil
+		return formatCommand(imei, "A"), nil
 	case "locate":
-		return fmt.Sprintf("**,imei:%s,B;", imei), nil
+		return formatCommand(imei, "B"), nil
 	case "set_interval":
-		return fmt.Sprintf("**,imei:%s,C,%s;", imei, resolveInterval(params, "30s")), nil
+		return formatCommand(imei, "C", resolveInterval(params, "30s")), nil
 	case "set_multi_tracking":
 		interval := resolveInterval(params, "030s")
 		count := resolveZeroPaddedInt(params, 5, 3, "count")
-		return fmt.Sprintf("**,imei:%s,D,%s,%s;", imei, interval, count), nil
+		return formatCommand(imei, "D", interval, count), nil
 	case "clear_alarm":
-		return fmt.Sprintf("**,imei:%s,E;", imei), nil
+		return formatCommand(imei, "E"), nil
 	case "set_move":
-		radius := resolveZeroPaddedInt(params, 200, 4, "radiusM", "radius_m")
-		return fmt.Sprintf("**,imei:%s,F,%s;", imei, radius), nil
+		return formatCommand(imei, "F", resolveZeroPaddedInt(params, 200, 4, "radiusM", "radius_m")), nil
 	case "set_geofence":
 		lat1 := resolveString(params, "", "lat1")
 		lon1 := resolveString(params, "", "lon1")
@@ -35,51 +34,51 @@ func BuildCommand(imei, commandType string, params map[string]any) (string, erro
 		if lat1 == "" || lon1 == "" || lat2 == "" || lon2 == "" {
 			return "", fmt.Errorf("set_geofence requires lat1, lon1, lat2, lon2")
 		}
-		return fmt.Sprintf("**,imei:%s,G,%s,%s,%s,%s;", imei, lat1, lon1, lat2, lon2), nil
+		return formatCommand(imei, "G", lat1, lon1, lat2, lon2), nil
 	case "set_overspeed":
-		speed := resolveZeroPaddedInt(params, 120, 3, "speedKmh", "speed_kmh")
-		return fmt.Sprintf("**,imei:%s,H,%s;", imei, speed), nil
+		return formatCommand(imei, "H", resolveZeroPaddedInt(params, 120, 3, "speedKmh", "speed_kmh")), nil
 	case "set_timezone":
-		offset := resolveString(params, "+0", "offset")
-		return fmt.Sprintf("**,imei:%s,I,%s;", imei, offset), nil
+		return formatCommand(imei, "I", resolveString(params, "+0", "offset")), nil
 	case "cut_oil":
-		return fmt.Sprintf("**,imei:%s,J;", imei), nil
+		return formatCommand(imei, "J"), nil
 	case "resume_oil":
-		return fmt.Sprintf("**,imei:%s,K;", imei), nil
+		return formatCommand(imei, "K"), nil
 	case "arm":
-		return fmt.Sprintf("**,imei:%s,L;", imei), nil
+		return formatCommand(imei, "L"), nil
 	case "disarm":
-		return fmt.Sprintf("**,imei:%s,M;", imei), nil
+		return formatCommand(imei, "M"), nil
 	case "switch_sms_mode":
-		return fmt.Sprintf("**,imei:%s,N;", imei), nil
+		return formatCommand(imei, "N"), nil
 	case "set_angle_upload":
-		degrees := resolveZeroPaddedInt(params, 30, 3, "degrees")
-		return fmt.Sprintf("**,imei:%s,P,%s;", imei, degrees), nil
+		return formatCommand(imei, "P", resolveZeroPaddedInt(params, 30, 3, "degrees")), nil
 	case "query_status":
-		return fmt.Sprintf("**,imei:%s,Q;", imei), nil
+		return formatCommand(imei, "Q"), nil
 	case "reboot":
-		return fmt.Sprintf("**,imei:%s,R;", imei), nil
+		return formatCommand(imei, "R"), nil
 	case "set_sleep":
-		mode := resolveString(params, "time", "mode")
-		return fmt.Sprintf("**,imei:%s,S,%s;", imei, mode), nil
+		return formatCommand(imei, "S", resolveString(params, "time", "mode")), nil
 	case "set_distance_tracking":
-		dist := resolveZeroPaddedInt(params, 500, 4, "distanceM", "distance_m")
-		return fmt.Sprintf("**,imei:%s,T,%s;", imei, dist), nil
+		return formatCommand(imei, "T", resolveZeroPaddedInt(params, 500, 4, "distanceM", "distance_m")), nil
 	case "voice_monitor":
-		return fmt.Sprintf("**,imei:%s,U;", imei), nil
+		return formatCommand(imei, "U"), nil
 	case "low_battery_alarm":
-		return fmt.Sprintf("**,imei:%s,V;", imei), nil
+		return formatCommand(imei, "V"), nil
 	case "set_shock_sensitivity":
-		level := resolveString(params, "2", "level")
-		return fmt.Sprintf("**,imei:%s,W,%s;", imei, level), nil
+		return formatCommand(imei, "W", resolveString(params, "2", "level")), nil
 	case "cancel_tracking":
-		return fmt.Sprintf("**,imei:%s,X;", imei), nil
+		return formatCommand(imei, "X"), nil
 	case "set_low_voltage_alarm":
-		voltage := resolveString(params, "11.5", "voltage")
-		return fmt.Sprintf("**,imei:%s,Z,%s;", imei, voltage), nil
+		return formatCommand(imei, "Z", resolveString(params, "11.5", "voltage")), nil
 	default:
 		return "", fmt.Errorf("unsupported command type: %s", commandType)
 	}
+}
+
+func formatCommand(imei, code string, args ...string) string {
+	if len(args) == 0 {
+		return fmt.Sprintf("**,imei:%s,%s;", imei, code)
+	}
+	return fmt.Sprintf("**,imei:%s,%s,%s;", imei, code, strings.Join(args, ","))
 }
 
 func resolveInterval(params map[string]any, fallback string) string {
@@ -102,8 +101,8 @@ func resolveString(params map[string]any, fallback string, keys ...string) strin
 	for _, k := range keys {
 		switch v := params[k].(type) {
 		case string:
-			if strings.TrimSpace(v) != "" {
-				return strings.TrimSpace(v)
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				return trimmed
 			}
 		case float64:
 			return fmt.Sprintf("%g", v)
@@ -119,8 +118,8 @@ func resolveZeroPaddedInt(params map[string]any, fallback, width int, keys ...st
 		for _, k := range keys {
 			switch v := params[k].(type) {
 			case string:
-				if strings.TrimSpace(v) != "" {
-					return strings.TrimSpace(v)
+				if trimmed := strings.TrimSpace(v); trimmed != "" {
+					return trimmed
 				}
 			case float64:
 				if v >= 0 {
