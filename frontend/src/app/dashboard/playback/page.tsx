@@ -1,5 +1,5 @@
-import { PlaybackGeofenceStudio } from '@/components/playback-geofence-studio';
+import { PlaybackView } from '@/features/playback/playback-view';
 
 export default function PlaybackPage() {
-  return <PlaybackGeofenceStudio />;
+  return <PlaybackView />;
 }

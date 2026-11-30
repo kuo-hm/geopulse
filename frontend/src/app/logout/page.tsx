@@ -2,33 +2,40 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { RadarLogo } from '@/components/brand-logo';
+import { useQueryClient } from '@tanstack/react-query';
+import { RadarLogo } from '@/components/ui/brand-logo';
 import { api } from '@/lib/api';
-import { useTelemetryStore } from '@/store/use-telemetry-store';
+import { disconnectTelemetrySocket } from '@/lib/realtime/telemetry-socket';
+import { STORAGE_KEYS, useTelemetryStore } from '@/store/use-telemetry-store';
 
 export default function LogoutPage() {
   const router = useRouter();
-  const clearAuth = useTelemetryStore((s) => s.clearAuth);
+  const queryClient = useQueryClient();
+  const clearAuth = useTelemetryStore((state) => state.clearAuth);
 
   useEffect(() => {
-    let active = true;
+    let mounted = true;
     const performLogout = async () => {
       const refreshToken =
         useTelemetryStore.getState().refreshToken ??
-        (typeof window !== 'undefined' ? localStorage.getItem('geopulse_refresh_token') : null);
+        (typeof window !== 'undefined'
+          ? localStorage.getItem(STORAGE_KEYS.refreshToken)
+          : null);
       if (refreshToken) {
-        await api.logout(refreshToken).catch(() => {});
+        await api.logout(refreshToken).catch(() => undefined);
       }
+      disconnectTelemetrySocket();
+      queryClient.clear();
       clearAuth();
-      if (active) {
+      if (mounted) {
         router.replace('/login');
       }
     };
     void performLogout();
     return () => {
-      active = false;
+      mounted = false;
     };
-  }, [clearAuth, router]);
+  }, [clearAuth, queryClient, router]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#090b0f] px-5">
@@ -37,7 +44,9 @@ export default function LogoutPage() {
           <RadarLogo size={34} />
         </div>
         <h1 className="mt-4 text-lg font-semibold text-white">Signing out</h1>
-        <p className="mt-2 text-xs text-zinc-400">Revoking session and returning to login...</p>
+        <p className="mt-2 text-xs text-zinc-400">
+          Revoking session and returning to login...
+        </p>
       </div>
     </div>
   );
