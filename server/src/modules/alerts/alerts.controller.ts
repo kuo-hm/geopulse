@@ -2,13 +2,19 @@ import { Controller, Get, HttpCode, Param, ParseIntPipe, Post, Query } from '@ne
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
-import { AlertsService } from './alerts.service.js';
+import { AcknowledgeAlertUseCase } from './use-cases/acknowledge-alert.use-case.js';
+import { AcknowledgeAllAlertsUseCase } from './use-cases/acknowledge-all-alerts.use-case.js';
+import { ListAlertsUseCase } from './use-cases/list-alerts.use-case.js';
 
 @ApiTags('alerts')
 @ApiBearerAuth()
 @Controller('alerts')
 export class AlertsController {
-  constructor(private readonly alerts: AlertsService) {}
+  constructor(
+    private readonly listAlerts: ListAlertsUseCase,
+    private readonly acknowledgeAlert: AcknowledgeAlertUseCase,
+    private readonly acknowledgeAllAlerts: AcknowledgeAllAlertsUseCase,
+  ) {}
 
   @Get()
   @Can.Anyone()
@@ -19,7 +25,7 @@ export class AlertsController {
     @Query('limit', { schema: z.coerce.number().int().min(1).max(100).default(50) }) limit?: number,
     @Query('after', { schema: z.coerce.number().int().positive().optional() }) after?: number,
   ) {
-    return this.alerts.list({
+    return this.listAlerts.execute({
       deviceId,
       unacknowledgedOnly,
       limit: limit ?? 50,
@@ -32,7 +38,7 @@ export class AlertsController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Acknowledge an alert' })
   ack(@Param('id', ParseIntPipe) id: number) {
-    return this.alerts.acknowledge(id);
+    return this.acknowledgeAlert.execute(id);
   }
 
   @Post('ack-all')
@@ -40,6 +46,6 @@ export class AlertsController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Acknowledge all unread alerts' })
   ackAll() {
-    return this.alerts.acknowledgeAll();
+    return this.acknowledgeAllAlerts.execute();
   }
 }

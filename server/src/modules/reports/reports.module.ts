@@ -1,12 +1,21 @@
 import { Module } from '@nestjs/common';
 import { DevicesModule } from '../devices/devices.module.js';
+import { PositionsRangeQuery } from './positions-range.query.js';
 import { ReportsController } from './reports.controller.js';
-import { ReportsService } from './reports.service.js';
+import { GetPositionsUseCase } from './use-cases/get-positions.use-case.js';
+import { GetStopsUseCase } from './use-cases/get-stops.use-case.js';
+import { GetSummaryUseCase } from './use-cases/get-summary.use-case.js';
+import { GetTripsUseCase } from './use-cases/get-trips.use-case.js';
 
 @Module({
   imports: [DevicesModule],
   controllers: [ReportsController],
-  providers: [ReportsService],
-  exports: [ReportsService],
+  providers: [
+    PositionsRangeQuery,
+    GetPositionsUseCase,
+    GetTripsUseCase,
+    GetStopsUseCase,
+    GetSummaryUseCase,
+  ],
 })
 export class ReportsModule {}

@@ -8,34 +8,57 @@ import {
   type SendCommandInput,
   sendCommandSchema,
 } from './commands.schemas.js';
-import { CommandsService } from './commands.service.js';
-import { TRACKER_PRESET_LIST } from './presets.js';
+import { TRACKER_PRESET_LIST } from './domain/presets.js';
+import { ApplyPresetUseCase } from './use-cases/apply-preset.use-case.js';
+import { CancelCommandUseCase } from './use-cases/cancel-command.use-case.js';
+import { ListCommandsUseCase } from './use-cases/list-commands.use-case.js';
+import { RetryCommandUseCase } from './use-cases/retry-command.use-case.js';
+import { SendCommandUseCase } from './use-cases/send-command.use-case.js';
 
 @ApiTags('commands')
 @ApiBearerAuth()
 @Controller('devices/:id/commands')
 export class CommandsController {
-  constructor(private readonly commands: CommandsService) {}
+  constructor(
+    private readonly sendCommand: SendCommandUseCase,
+    private readonly applyPresetUseCase: ApplyPresetUseCase,
+    private readonly listCommands: ListCommandsUseCase,
+    private readonly retryCommand: RetryCommandUseCase,
+    private readonly cancelCommand: CancelCommandUseCase,
+  ) {}
 
   @Get('presets')
   @Can.Anyone()
-  @ApiOperation({ summary: 'List available tracker settings presets (max_tracking, balanced, battery_friendly)' })
+  @ApiOperation({
+    summary: 'List available tracker settings presets (max_tracking, balanced, battery_friendly)',
+  })
   listPresets() {
     return { presets: TRACKER_PRESET_LIST };
   }
 
   @Post('preset')
   @Can.Anyone()
-  @ApiOperation({ summary: 'Apply a tracker settings preset (dispatches interval, sleep, angle, shock, low-voltage commands)' })
-  applyPreset(@Param('id', ParseIntPipe) id: number, @Body({ schema: applyPresetSchema }) body: ApplyPresetInput) {
-    return this.commands.applyPreset(id, body.preset);
+  @ApiOperation({
+    summary:
+      'Apply a tracker settings preset (dispatches interval, sleep, angle, shock, low-voltage commands)',
+  })
+  applyPreset(
+    @Param('id', ParseIntPipe) id: number,
+    @Body({ schema: applyPresetSchema }) body: ApplyPresetInput,
+  ) {
+    return this.applyPresetUseCase.execute(id, body.preset);
   }
 
   @Post()
   @Can.Anyone()
-  @ApiOperation({ summary: 'Send or queue a remote control command (cut_oil, resume_oil, arm, disarm, etc.)' })
-  send(@Param('id', ParseIntPipe) id: number, @Body({ schema: sendCommandSchema }) body: SendCommandInput) {
-    return this.commands.send(id, body);
+  @ApiOperation({
+    summary: 'Send or queue a remote control command (cut_oil, resume_oil, arm, disarm, etc.)',
+  })
+  send(
+    @Param('id', ParseIntPipe) id: number,
+    @Body({ schema: sendCommandSchema }) body: SendCommandInput,
+  ) {
+    return this.sendCommand.execute(id, body);
   }
 
   @Get()
@@ -46,7 +69,7 @@ export class CommandsController {
     @Query('limit', { schema: z.coerce.number().int().min(1).max(100).default(50) }) limit: number,
     @Query('after', { schema: z.coerce.number().int().positive().optional() }) after?: number,
   ) {
-    return this.commands.list(id, limit, after);
+    return this.listCommands.execute(id, limit, after);
   }
 
   @Post(':commandId/retry')
@@ -56,7 +79,7 @@ export class CommandsController {
     @Param('id', ParseIntPipe) id: number,
     @Param('commandId', ParseIntPipe) commandId: number,
   ) {
-    return this.commands.retry(id, commandId);
+    return this.retryCommand.execute(id, commandId);
   }
 
   @Delete(':commandId')
@@ -66,6 +89,6 @@ export class CommandsController {
     @Param('id', ParseIntPipe) id: number,
     @Param('commandId', ParseIntPipe) commandId: number,
   ) {
-    return this.commands.cancel(id, commandId);
+    return this.cancelCommand.execute(id, commandId);
   }
 }

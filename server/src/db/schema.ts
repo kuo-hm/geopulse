@@ -247,7 +247,7 @@ export const maintenanceItems = pgTable(
       .references(() => devices.id, { onDelete: 'cascade' }),
     key: text('key').notNull(),
     name: text('name').notNull(),
-    category: text('category').$type<'engine' | 'drivetrain' | 'brakes' | 'fluids' | 'chassis' | 'other'>().notNull().default('other'),
+    category: text('category').$type<'engine' | 'drivetrain' | 'brakes' | 'fluids' | 'chassis' | 'electrical' | 'other'>().notNull().default('other'),
     intervalKm: doublePrecision('interval_km'),
     intervalMonths: integer('interval_months'),
     warnBeforeKm: doublePrecision('warn_before_km').notNull().default(500),

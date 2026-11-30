@@ -1,14 +1,24 @@
 import { z } from 'zod';
 
+export const maintenanceCategoryEnum = z.enum([
+  'engine',
+  'drivetrain',
+  'brakes',
+  'fluids',
+  'chassis',
+  'electrical',
+  'other',
+]);
+
 export const seedMaintenancePresetSchema = z.object({
-  profile: z.enum(['voge_cu525_belt', 'voge_cu525_chain']).default('voge_cu525_belt'),
+  profile: z.enum(['voge_cu525', 'voge_cu525_belt', 'voge_cu525_chain']).default('voge_cu525_belt'),
 });
 export type SeedMaintenancePresetInput = z.infer<typeof seedMaintenancePresetSchema>;
 
 export const createMaintenanceItemSchema = z.object({
   key: z.string().trim().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(120),
-  category: z.enum(['engine', 'drivetrain', 'brakes', 'fluids', 'chassis', 'other']).default('other'),
+  category: maintenanceCategoryEnum.default('other'),
   intervalKm: z.number().positive().max(250_000).nullable().optional(),
   intervalMonths: z.number().int().min(1).max(120).nullable().optional(),
   warnBeforeKm: z.number().min(0).max(50_000).default(500),
@@ -22,7 +32,7 @@ export type CreateMaintenanceItemInput = z.infer<typeof createMaintenanceItemSch
 
 export const updateMaintenanceItemSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
-  category: z.enum(['engine', 'drivetrain', 'brakes', 'fluids', 'chassis', 'other']).optional(),
+  category: maintenanceCategoryEnum.optional(),
   intervalKm: z.number().positive().max(250_000).nullable().optional(),
   intervalMonths: z.number().int().min(1).max(120).nullable().optional(),
   warnBeforeKm: z.number().min(0).max(50_000).optional(),

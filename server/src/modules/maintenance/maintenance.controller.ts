@@ -22,19 +22,33 @@ import {
   type UpdateMaintenanceItemInput,
   updateMaintenanceItemSchema,
 } from './maintenance.schemas.js';
-import { MaintenanceService } from './maintenance.service.js';
+import { CreateMaintenanceItemUseCase } from './use-cases/create-maintenance-item.use-case.js';
+import { DeleteMaintenanceItemUseCase } from './use-cases/delete-maintenance-item.use-case.js';
+import { ListMaintenanceItemsUseCase } from './use-cases/list-maintenance-items.use-case.js';
+import { ListMaintenanceLogsUseCase } from './use-cases/list-maintenance-logs.use-case.js';
+import { LogMaintenanceServiceUseCase } from './use-cases/log-maintenance-service.use-case.js';
+import { SeedMaintenancePresetUseCase } from './use-cases/seed-maintenance-preset.use-case.js';
+import { UpdateMaintenanceItemUseCase } from './use-cases/update-maintenance-item.use-case.js';
 
 @ApiTags('maintenance')
 @ApiBearerAuth()
 @Controller('devices/:id/maintenance')
 export class MaintenanceController {
-  constructor(private readonly maintenance: MaintenanceService) {}
+  constructor(
+    private readonly listItems: ListMaintenanceItemsUseCase,
+    private readonly seedPresetUseCase: SeedMaintenancePresetUseCase,
+    private readonly createItem: CreateMaintenanceItemUseCase,
+    private readonly listLogsUseCase: ListMaintenanceLogsUseCase,
+    private readonly updateItem: UpdateMaintenanceItemUseCase,
+    private readonly deleteItem: DeleteMaintenanceItemUseCase,
+    private readonly logServiceUseCase: LogMaintenanceServiceUseCase,
+  ) {}
 
   @Get()
   @Can.Anyone()
   @ApiOperation({ summary: 'List maintenance items with live odometer/date due status' })
   list(@Param('id', ParseIntPipe) id: number) {
-    return this.maintenance.list(id);
+    return this.listItems.execute(id);
   }
 
   @Post('preset')
@@ -44,7 +58,7 @@ export class MaintenanceController {
     @Param('id', ParseIntPipe) id: number,
     @Body({ schema: seedMaintenancePresetSchema }) body: SeedMaintenancePresetInput,
   ) {
-    return this.maintenance.seedPreset(id, body);
+    return this.seedPresetUseCase.execute(id, body);
   }
 
   @Post()
@@ -54,7 +68,7 @@ export class MaintenanceController {
     @Param('id', ParseIntPipe) id: number,
     @Body({ schema: createMaintenanceItemSchema }) body: CreateMaintenanceItemInput,
   ) {
-    return this.maintenance.create(id, body);
+    return this.createItem.execute(id, body);
   }
 
   @Get('logs')
@@ -62,7 +76,7 @@ export class MaintenanceController {
   @ApiOperation({ summary: 'List maintenance service history logs' })
   listLogs(@Param('id', ParseIntPipe) id: number, @Query('limit') limit?: string) {
     const parsed = limit ? Number.parseInt(limit, 10) : 30;
-    return this.maintenance.listLogs(id, Number.isFinite(parsed) ? parsed : 30);
+    return this.listLogsUseCase.execute(id, Number.isFinite(parsed) ? parsed : 30);
   }
 
   @Patch(':itemId')
@@ -73,7 +87,7 @@ export class MaintenanceController {
     @Param('itemId', ParseIntPipe) itemId: number,
     @Body({ schema: updateMaintenanceItemSchema }) body: UpdateMaintenanceItemInput,
   ) {
-    return this.maintenance.update(id, itemId, body);
+    return this.updateItem.execute(id, itemId, body);
   }
 
   @Delete(':itemId')
@@ -84,7 +98,7 @@ export class MaintenanceController {
     @Param('id', ParseIntPipe) id: number,
     @Param('itemId', ParseIntPipe) itemId: number,
   ) {
-    return this.maintenance.remove(id, itemId);
+    return this.deleteItem.execute(id, itemId);
   }
 
   @Post(':itemId/log')
@@ -95,6 +109,6 @@ export class MaintenanceController {
     @Param('itemId', ParseIntPipe) itemId: number,
     @Body({ schema: logMaintenanceServiceSchema }) body: LogMaintenanceServiceInput,
   ) {
-    return this.maintenance.logService(id, itemId, body);
+    return this.logServiceUseCase.execute(id, itemId, body);
   }
 }
