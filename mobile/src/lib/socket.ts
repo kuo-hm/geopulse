@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
-import { resolveWsBaseUrl } from './api';
+import { api, resolveWsBaseUrl } from './api';
+import { getAccessToken } from './auth-storage';
 
 export interface SocketPositionPayload {
   deviceId: number;
@@ -94,12 +95,25 @@ export interface TelemetrySocketHandlers {
 }
 
 let socketInstance: Socket | null = null;
+let serverReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearServerReconnectTimer() {
+  if (serverReconnectTimer) {
+    clearTimeout(serverReconnectTimer);
+    serverReconnectTimer = null;
+  }
+}
+
+export function isTelemetrySocketConnected(): boolean {
+  return Boolean(socketInstance?.connected);
+}
 
 export async function connectTelemetrySocket(
   token: string,
   activeDeviceId: number,
   handlers: TelemetrySocketHandlers,
 ): Promise<Socket> {
+  clearServerReconnectTimer();
   if (socketInstance) {
     socketInstance.disconnect();
     socketInstance = null;
@@ -107,21 +121,43 @@ export async function connectTelemetrySocket(
 
   const wsUrl = await resolveWsBaseUrl();
   const socket = io(wsUrl, {
-    auth: { token },
+    auth: (cb) => {
+      void getAccessToken()
+        .then((fresh) => cb({ token: fresh ?? token }))
+        .catch(() => cb({ token }));
+    },
     transports: ['websocket', 'polling'],
     reconnection: true,
-    reconnectionAttempts: 10,
+    reconnectionAttempts: Infinity,
     reconnectionDelay: 1500,
+    reconnectionDelayMax: 10000,
   });
 
   socket.on('connect', () => {
+    clearServerReconnectTimer();
     handlers.onConnectChange(true);
     if (activeDeviceId > 0) {
       socket.emit('subscribe_device', activeDeviceId);
     }
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', (reason) => {
+    handlers.onConnectChange(false);
+    if (reason === 'io server disconnect' && socketInstance === socket) {
+      clearServerReconnectTimer();
+      serverReconnectTimer = setTimeout(() => {
+        serverReconnectTimer = null;
+        if (socketInstance !== socket) return;
+        void api.refreshSessionToken().finally(() => {
+          if (socketInstance === socket && !socket.connected) {
+            socket.connect();
+          }
+        });
+      }, 2000);
+    }
+  });
+
+  socket.on('connect_error', () => {
     handlers.onConnectChange(false);
   });
 
@@ -145,6 +181,7 @@ export function subscribeSocketDevice(deviceId: number) {
 }
 
 export function disconnectTelemetrySocket() {
+  clearServerReconnectTimer();
   if (socketInstance) {
     socketInstance.disconnect();
     socketInstance = null;

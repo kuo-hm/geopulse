@@ -35,6 +35,7 @@ import { registerExpoPushToken } from '../lib/push';
 import {
   connectTelemetrySocket,
   disconnectTelemetrySocket,
+  isTelemetrySocketConnected,
   subscribeSocketDevice,
 } from '../lib/socket';
 import { syncAllWidgets } from '../widgets/widget-sync';
@@ -364,8 +365,8 @@ export function TelemetryProvider({ children }: { children: React.ReactNode }) {
           if (bioEnabled) {
             setBiometricLocked(true);
           } else {
-            await refreshAll();
-            const currentToken = await getAccessToken();
+            await refreshAll().catch(() => undefined);
+            const currentToken = (await getAccessToken()) ?? (await api.refreshSessionToken());
             if (currentToken) {
               void connectRealtime(currentToken, activeDeviceIdRef.current);
             }
@@ -389,7 +390,18 @@ export function TelemetryProvider({ children }: { children: React.ReactNode }) {
         if (biometricLoginEnabled && elapsed > 60_000) {
           setBiometricLocked(true);
         } else if (!biometricLocked) {
-          void refreshAll();
+          void refreshAll().catch(() => undefined);
+          if (!isTelemetrySocketConnected()) {
+            void getAccessToken()
+              .then(async (tok) => tok ?? (await api.refreshSessionToken()))
+              .then((tok) => {
+                if (tok && !isTelemetrySocketConnected()) {
+                  return connectRealtime(tok, activeDeviceIdRef.current);
+                }
+                return undefined;
+              })
+              .catch(() => undefined);
+          }
         }
       }
     });

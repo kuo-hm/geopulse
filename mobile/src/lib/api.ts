@@ -311,6 +311,11 @@ class MobileApiClient {
     return this.refreshPromise;
   }
 
+  async refreshSessionToken(): Promise<string | null> {
+    const baseUrl = await resolveApiBaseUrl();
+    return this.refreshAccessToken(baseUrl);
+  }
+
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const baseUrl = await resolveApiBaseUrl();
     const token = await getAccessToken();

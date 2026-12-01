@@ -49,6 +49,7 @@ interface TacticalMapProps {
   latitude: number;
   longitude: number;
   zoom?: number;
+  recenterTrigger?: number;
   layer?: MapLayerType;
   showUserLocation?: boolean;
   markers?: MapMarkerItem[];
@@ -179,7 +180,7 @@ const LEAFLET_HTML = `<!DOCTYPE html>
         if (!data) return;
         applyLayer(data.layer || 'standard');
 
-        var camKey = Number(data.latitude).toFixed(5) + ',' + Number(data.longitude).toFixed(5) + ',' + Number(data.zoom);
+        var camKey = Number(data.latitude).toFixed(5) + ',' + Number(data.longitude).toFixed(5) + ',' + Number(data.zoom) + ',' + Number(data.recenterTrigger || 0);
         if (camKey !== lastCamKey) {
           lastCamKey = camKey;
           map.setView([data.latitude, data.longitude], data.zoom || 14, { animate: true });
@@ -258,6 +259,7 @@ export function TacticalMap({
   latitude,
   longitude,
   zoom = 14,
+  recenterTrigger = 0,
   layer = 'standard',
   showUserLocation = false,
   markers = [],
@@ -280,13 +282,14 @@ export function TacticalMap({
       latitude,
       longitude,
       zoom,
+      recenterTrigger,
       layer,
       markers,
       polylines,
       polygons,
       circles,
     }),
-    [latitude, longitude, zoom, layer, markers, polylines, polygons, circles],
+    [latitude, longitude, zoom, recenterTrigger, layer, markers, polylines, polygons, circles],
   );
 
   useEffect(() => {

@@ -44,6 +44,7 @@ export default function CockpitScreen() {
 
   const [mapLayer, setMapLayer] = useState<MapLayerType>('standard');
   const [showUserLoc, setShowUserLoc] = useState(false);
+  const [recenterTrigger, setRecenterTrigger] = useState(0);
   const [sendingCmd, setSendingCmd] = useState<string | null>(null);
   const [bindModalOpen, setBindModalOpen] = useState(false);
   const [bindImei, setBindImei] = useState('');
@@ -68,6 +69,11 @@ export default function CockpitScreen() {
     setMapLayer((prev) =>
       prev === 'standard' ? 'satellite' : prev === 'satellite' ? 'hybrid' : 'standard',
     );
+  };
+
+  const centerOnBike = () => {
+    if (!activeDevice) return;
+    setRecenterTrigger((n) => n + 1);
   };
 
   const toggleUserLocation = async () => {
@@ -323,6 +329,7 @@ export default function CockpitScreen() {
         latitude={centerLat}
         longitude={centerLng}
         zoom={15}
+        recenterTrigger={recenterTrigger}
         layer={mapLayer}
         showUserLocation={showUserLoc}
         markers={mapMarkers}
@@ -365,9 +372,12 @@ export default function CockpitScreen() {
             <Pressable onPress={cycleLayer} style={styles.iconBtn}>
               <Ionicons name="layers-outline" size={18} color={COLORS.text} />
             </Pressable>
+            <Pressable onPress={centerOnBike} style={styles.iconBtn}>
+              <Ionicons name="locate-outline" size={18} color={COLORS.cyan} />
+            </Pressable>
             <Pressable onPress={() => void toggleUserLocation()} style={styles.iconBtn}>
               <Ionicons
-                name="locate-outline"
+                name="person-outline"
                 size={18}
                 color={showUserLoc ? COLORS.cyan : COLORS.text}
               />

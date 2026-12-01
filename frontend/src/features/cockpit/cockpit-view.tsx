@@ -86,6 +86,17 @@ export function CockpitView() {
     kind: 'info' | 'error';
     text: string;
   } | null>(null);
+  const hasAutoZoomedRef = useRef(false);
+
+  useEffect(() => {
+    if (hasAutoZoomedRef.current || !activeDevice || !mapRef.current) return;
+    hasAutoZoomedRef.current = true;
+    mapRef.current.flyTo({
+      center: [activeDevice.lng, activeDevice.lat],
+      zoom: 16.1,
+      duration: 600,
+    });
+  }, [activeDevice]);
 
   useEffect(() => {
     let mounted = true;
@@ -203,6 +214,16 @@ export function CockpitView() {
         mapStyle={mapStyle}
         attributionControl={false}
         style={{ width: '100%', height: '100%' }}
+        onLoad={() => {
+          if (!hasAutoZoomedRef.current && activeDevice && mapRef.current) {
+            hasAutoZoomedRef.current = true;
+            mapRef.current.flyTo({
+              center: [activeDevice.lng, activeDevice.lat],
+              zoom: 16.1,
+              duration: 600,
+            });
+          }
+        }}
       >
         <Source id="live-vehicle-trail" type="geojson" data={trailGeoJson}>
           <Layer {...CYAN_TRAIL_OUTER_LAYER} />
