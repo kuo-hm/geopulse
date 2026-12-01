@@ -103,6 +103,18 @@ export interface ApiMaintenanceLog {
   cost: number | null;
   notes: string | null;
 }
+
+export interface ApiMaintenanceSpecGroup {
+  title: string;
+  rows: Array<{ label: string; value: string }>;
+}
+
+export interface ApiMaintenanceSpecs {
+  deviceId: number;
+  profile: string;
+  title: string;
+  groups: ApiMaintenanceSpecGroup[];
+}
 export type FuelProfileKey = 'voge_cu525' | 'motorcycle_generic' | 'car_generic' | 'custom';
 
 export interface ApiFuelLog {
@@ -770,6 +782,10 @@ class MobileApiClient {
 
   getMaintenanceLogs(deviceId: number, limit = 30) {
     return this.request<ApiMaintenanceLog[]>(`/devices/${deviceId}/maintenance/logs?limit=${limit}`);
+  }
+
+  getMaintenanceSpecs(deviceId: number) {
+    return this.request<ApiMaintenanceSpecs>(`/devices/${deviceId}/maintenance/specs`);
   }
 }
 

@@ -60,6 +60,8 @@ export const queryKeys = {
       ['devices', deviceId, 'maintenance'] as const,
     maintenanceLogs: (deviceId: number, limit?: number) =>
       ['devices', deviceId, 'maintenanceLogs', limit] as const,
+    maintenanceSpecs: (deviceId: number) =>
+      ['devices', deviceId, 'maintenanceSpecs'] as const,
   },
   geofences: {
     all: ['geofences'] as const,
@@ -407,6 +409,19 @@ export function useMaintenanceLogsQuery(
     queryKey: queryKeys.devices.maintenanceLogs(deviceId ?? 0, limit),
     queryFn: () => maintenanceApi.listLogs(deviceId!, limit),
     enabled: Boolean(deviceId) && (options?.enabled ?? true),
+    ...options,
+  });
+}
+
+export function useMaintenanceSpecsQuery(
+  deviceId: number | null | undefined,
+  options?: Omit<UseQueryOptions<import('./types').ApiMaintenanceSpecs>, 'queryKey' | 'queryFn'>,
+) {
+  return useQuery({
+    queryKey: queryKeys.devices.maintenanceSpecs(deviceId ?? 0),
+    queryFn: () => maintenanceApi.getSpecs(deviceId!),
+    enabled: Boolean(deviceId) && (options?.enabled ?? true),
+    retry: false,
     ...options,
   });
 }

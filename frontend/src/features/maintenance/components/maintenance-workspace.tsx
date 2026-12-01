@@ -14,6 +14,7 @@ import {
   useLogMaintenanceServiceMutation,
   useMaintenanceLogsQuery,
   useMaintenanceQuery,
+  useMaintenanceSpecsQuery,
   useSeedMaintenancePresetMutation,
 } from '@/lib/api';
 import { VOGE_CU525_SPEC_GROUPS } from '../voge-cu525-specs';
@@ -48,6 +49,9 @@ export function MaintenanceWorkspace({
 
   const { data: serviceLogs = [], isLoading: isLogsLoading } =
     useMaintenanceLogsQuery(deviceId, compact ? 30 : 50);
+
+  const { data: specsData } = useMaintenanceSpecsQuery(deviceId);
+  const specGroups = specsData?.groups?.length ? specsData.groups : VOGE_CU525_SPEC_GROUPS;
 
   const seedPresetMutation = useSeedMaintenancePresetMutation();
   const logServiceMutation = useLogMaintenanceServiceMutation();
@@ -303,7 +307,7 @@ export function MaintenanceWorkspace({
               : 'grid grid-cols-1 gap-4 md:grid-cols-2'
           }
         >
-          {VOGE_CU525_SPEC_GROUPS.map((specGroup) => (
+          {specGroups.map((specGroup) => (
             <div
               key={specGroup.title}
               className="rounded-xl border border-zinc-800 bg-[#0d1117] p-4"

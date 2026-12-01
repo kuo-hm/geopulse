@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { VOGE_CU525_SPEC_GROUPS } from '../../src/data/voge-cu525-specs';
+import { VOGE_CU525_SPEC_GROUPS, type SpecGroup } from '../../src/data/voge-cu525-specs';
 import {
   api,
   type ApiMaintenanceItem,
@@ -35,6 +35,7 @@ export default function MaintenanceScreen() {
   const [tab, setTab] = useState<'schedule' | 'history' | 'specs'>('schedule');
   const [summary, setSummary] = useState<ApiMaintenanceSummary | null>(null);
   const [logs, setLogs] = useState<ApiMaintenanceLog[]>([]);
+  const [specGroups, setSpecGroups] = useState<SpecGroup[]>(VOGE_CU525_SPEC_GROUPS);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,12 +60,16 @@ export default function MaintenanceScreen() {
       else setLoading(true);
       setError(null);
       try {
-        const [s, l] = await Promise.all([
+        const [s, l, sp] = await Promise.all([
           api.getMaintenance(activeDevice.id),
           api.getMaintenanceLogs(activeDevice.id, 40),
+          api.getMaintenanceSpecs(activeDevice.id).catch(() => null),
         ]);
         setSummary(s);
         setLogs(l);
+        if (sp?.groups?.length) {
+          setSpecGroups(sp.groups);
+        }
         void syncMaintenanceWidget(activeDevice.name, s);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load maintenance');
@@ -466,7 +471,7 @@ export default function MaintenanceScreen() {
 
         {tab === 'specs' && (
           <View style={{ gap: 12 }}>
-            {VOGE_CU525_SPEC_GROUPS.map((g) => (
+            {specGroups.map((g) => (
               <View key={g.title} style={styles.itemCard}>
                 <Text style={styles.specTitle}>{g.title}</Text>
                 {g.rows.map((r) => (

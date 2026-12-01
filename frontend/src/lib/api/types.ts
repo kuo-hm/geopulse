@@ -428,6 +428,18 @@ export interface ApiMaintenanceLog {
   notes: string | null;
 }
 
+export interface ApiMaintenanceSpecGroup {
+  title: string;
+  rows: Array<{ label: string; value: string }>;
+}
+
+export interface ApiMaintenanceSpecs {
+  deviceId: number;
+  profile: string;
+  title: string;
+  groups: ApiMaintenanceSpecGroup[];
+}
+
 export interface CreateMaintenanceItemInput {
   name: string;
   category?: MaintenanceCategory;

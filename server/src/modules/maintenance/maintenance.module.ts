@@ -5,6 +5,7 @@ import { MaintenanceController } from './maintenance.controller.js';
 import { CreateMaintenanceItemUseCase } from './use-cases/create-maintenance-item.use-case.js';
 import { DeleteMaintenanceItemUseCase } from './use-cases/delete-maintenance-item.use-case.js';
 import { EvaluateMaintenanceAlertsUseCase } from './use-cases/evaluate-maintenance-alerts.use-case.js';
+import { GetMaintenanceSpecsUseCase } from './use-cases/get-maintenance-specs.use-case.js';
 import { ListMaintenanceItemsUseCase } from './use-cases/list-maintenance-items.use-case.js';
 import { ListMaintenanceLogsUseCase } from './use-cases/list-maintenance-logs.use-case.js';
 import { LogMaintenanceServiceUseCase } from './use-cases/log-maintenance-service.use-case.js';
@@ -16,6 +17,7 @@ import { UpdateMaintenanceItemUseCase } from './use-cases/update-maintenance-ite
   controllers: [MaintenanceController],
   providers: [
     ListMaintenanceItemsUseCase,
+    GetMaintenanceSpecsUseCase,
     SeedMaintenancePresetUseCase,
     CreateMaintenanceItemUseCase,
     UpdateMaintenanceItemUseCase,

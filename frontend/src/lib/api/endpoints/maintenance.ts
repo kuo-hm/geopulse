@@ -2,6 +2,7 @@ import { http } from "../client";
 import type {
   ApiMaintenanceItem,
   ApiMaintenanceLog,
+  ApiMaintenanceSpecs,
   ApiMaintenanceSummary,
   CreateMaintenanceItemInput,
   LogMaintenanceServiceInput,
@@ -52,4 +53,7 @@ export const maintenanceApi = {
     http.get<ApiMaintenanceLog[]>(
       `/devices/${deviceId}/maintenance/logs?limit=${limit}`,
     ),
+
+  getSpecs: (deviceId: number) =>
+    http.get<ApiMaintenanceSpecs>(`/devices/${deviceId}/maintenance/specs`),
 };

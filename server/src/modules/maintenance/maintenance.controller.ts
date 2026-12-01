@@ -24,6 +24,7 @@ import {
 } from './maintenance.schemas.js';
 import { CreateMaintenanceItemUseCase } from './use-cases/create-maintenance-item.use-case.js';
 import { DeleteMaintenanceItemUseCase } from './use-cases/delete-maintenance-item.use-case.js';
+import { GetMaintenanceSpecsUseCase } from './use-cases/get-maintenance-specs.use-case.js';
 import { ListMaintenanceItemsUseCase } from './use-cases/list-maintenance-items.use-case.js';
 import { ListMaintenanceLogsUseCase } from './use-cases/list-maintenance-logs.use-case.js';
 import { LogMaintenanceServiceUseCase } from './use-cases/log-maintenance-service.use-case.js';
@@ -36,6 +37,7 @@ import { UpdateMaintenanceItemUseCase } from './use-cases/update-maintenance-ite
 export class MaintenanceController {
   constructor(
     private readonly listItems: ListMaintenanceItemsUseCase,
+    private readonly getSpecsUseCase: GetMaintenanceSpecsUseCase,
     private readonly seedPresetUseCase: SeedMaintenancePresetUseCase,
     private readonly createItem: CreateMaintenanceItemUseCase,
     private readonly listLogsUseCase: ListMaintenanceLogsUseCase,
@@ -77,6 +79,13 @@ export class MaintenanceController {
   listLogs(@Param('id', ParseIntPipe) id: number, @Query('limit') limit?: string) {
     const parsed = limit ? Number.parseInt(limit, 10) : 30;
     return this.listLogsUseCase.execute(id, Number.isFinite(parsed) ? parsed : 30);
+  }
+
+  @Get('specs')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Get reference maintenance specs for the device profile' })
+  getSpecs(@Param('id', ParseIntPipe) id: number) {
+    return this.getSpecsUseCase.execute(id);
   }
 
   @Patch(':itemId')

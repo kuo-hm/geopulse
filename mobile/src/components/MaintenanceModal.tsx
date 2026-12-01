@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { VOGE_CU525_SPEC_GROUPS } from '../data/voge-cu525-specs';
+import { VOGE_CU525_SPEC_GROUPS, type SpecGroup } from '../data/voge-cu525-specs';
 import {
   api,
   type ApiMaintenanceItem,
@@ -38,6 +38,7 @@ export function MaintenanceModal({ visible, device, onClose, onUpdated }: Mainte
   const [tab, setTab] = useState<'schedule' | 'history' | 'specs'>('schedule');
   const [summary, setSummary] = useState<ApiMaintenanceSummary | null>(null);
   const [logs, setLogs] = useState<ApiMaintenanceLog[]>([]);
+  const [specGroups, setSpecGroups] = useState<SpecGroup[]>(VOGE_CU525_SPEC_GROUPS);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,12 +60,16 @@ export function MaintenanceModal({ visible, device, onClose, onUpdated }: Mainte
     setLoading(true);
     setError(null);
     try {
-      const [s, l] = await Promise.all([
+      const [s, l, sp] = await Promise.all([
         api.getMaintenance(device.id),
         api.getMaintenanceLogs(device.id, 30),
+        api.getMaintenanceSpecs(device.id).catch(() => null),
       ]);
       setSummary(s);
       setLogs(l);
+      if (sp?.groups?.length) {
+        setSpecGroups(sp.groups);
+      }
       onUpdated?.(s);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load maintenance');
@@ -424,7 +429,7 @@ export function MaintenanceModal({ visible, device, onClose, onUpdated }: Mainte
 
             {tab === 'specs' && (
               <View style={{ gap: 12 }}>
-                {VOGE_CU525_SPEC_GROUPS.map((g) => (
+                {specGroups.map((g) => (
                   <View key={g.title} style={styles.itemCard}>
                     <Text style={styles.specTitle}>{g.title}</Text>
                     {g.rows.map((r) => (
