@@ -4,7 +4,6 @@ import { useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFeedback } from '../../src/components/FeedbackProvider';
 import { api, type ApiCommand, type TrackerPresetKey } from '../../src/lib/api';
 import { authenticateWithBiometrics } from '../../src/lib/biometrics';
 import {
@@ -26,6 +26,7 @@ import { COLORS, MONO_FONT } from '../../src/theme/tokens';
 
 export default function ControlsScreen() {
   const params = useLocalSearchParams<{ action?: string; tab?: string }>();
+  const { showToast, showDialog } = useFeedback();
   const {
     activeDevice,
     alerts,
@@ -95,7 +96,11 @@ export default function ControlsScreen() {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       await loadHistory();
     } catch (err) {
-      Alert.alert('Retry Failed', err instanceof Error ? err.message : 'Unable to retry');
+      showToast({
+        title: 'Retry Failed',
+        message: err instanceof Error ? err.message : 'Unable to retry',
+        tone: 'error',
+      });
     } finally {
       setBusyCmdId(null);
     }
@@ -109,7 +114,11 @@ export default function ControlsScreen() {
       await Haptics.selectionAsync();
       await loadHistory();
     } catch (err) {
-      Alert.alert('Cancel Failed', err instanceof Error ? err.message : 'Unable to cancel');
+      showToast({
+        title: 'Cancel Failed',
+        message: err instanceof Error ? err.message : 'Unable to cancel',
+        tone: 'error',
+      });
     } finally {
       setBusyCmdId(null);
     }
@@ -127,7 +136,11 @@ export default function ControlsScreen() {
 
   const executeCommand = async (cmd: CommandDef) => {
     if (!activeDevice) {
-      Alert.alert('No Device', 'Select or bind a GPS tracker first.');
+      showToast({
+        title: 'No Device',
+        message: 'Select or bind a GPS tracker first.',
+        tone: 'warning',
+      });
       return;
     }
 
@@ -138,15 +151,12 @@ export default function ControlsScreen() {
         );
         if (!bio.success) return;
       }
-      const ok = await new Promise<boolean>((resolve) => {
-        Alert.alert(
-          `${cmd.label}?`,
-          `${cmd.description}\nTarget: ${activeDevice.name} (${activeDevice.imei})`,
-          [
-            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-            { text: 'Execute', style: 'destructive', onPress: () => resolve(true) },
-          ],
-        );
+      const ok = await showDialog({
+        title: `${cmd.label}?`,
+        message: `${cmd.description}\nTarget: ${activeDevice.name} (${activeDevice.imei})`,
+        tone: 'error',
+        confirmLabel: 'Execute',
+        destructive: true,
       });
       if (!ok) return;
     }
@@ -175,9 +185,17 @@ export default function ControlsScreen() {
       if (cmd.type === 'disarm') setDeviceCommandPatch(activeDevice.id, { armed: false });
       if (cmd.type === 'cut_oil') setDeviceCommandPatch(activeDevice.id, { immobilized: true });
       if (cmd.type === 'resume_oil') setDeviceCommandPatch(activeDevice.id, { immobilized: false });
-      Alert.alert('Dispatched', `${cmd.label} queued for ${activeDevice.name}.`);
+      showToast({
+        title: 'Command Dispatched',
+        message: `${cmd.label} queued for ${activeDevice.name}.`,
+        tone: 'success',
+      });
     } catch (err) {
-      Alert.alert('Command Error', err instanceof Error ? err.message : 'Failed to send');
+      showToast({
+        title: 'Command Error',
+        message: err instanceof Error ? err.message : 'Failed to send',
+        tone: 'error',
+      });
     } finally {
       setSendingType(null);
     }
@@ -204,7 +222,11 @@ export default function ControlsScreen() {
 
   const handleApplyPreset = async (presetKey: TrackerPresetKey, label: string) => {
     if (!activeDevice) {
-      Alert.alert('No Device', 'Select or bind a GPS tracker first.');
+      showToast({
+        title: 'No Device',
+        message: 'Select or bind a GPS tracker first.',
+        tone: 'warning',
+      });
       return;
     }
     setApplyingPreset(presetKey);
@@ -221,9 +243,17 @@ export default function ControlsScreen() {
         distanceTrackingM: res.device.distanceTrackingM ?? null,
         settingsSyncedAt: res.device.settingsSyncedAt ?? null,
       });
-      Alert.alert('Preset Applied', `${label} (${res.commands.length} commands queued).`);
+      showToast({
+        title: 'Preset Applied',
+        message: `${label} (${res.commands.length} commands queued).`,
+        tone: 'success',
+      });
     } catch (err) {
-      Alert.alert('Preset Error', err instanceof Error ? err.message : 'Failed to apply preset');
+      showToast({
+        title: 'Preset Error',
+        message: err instanceof Error ? err.message : 'Failed to apply preset',
+        tone: 'error',
+      });
     } finally {
       setApplyingPreset(null);
     }

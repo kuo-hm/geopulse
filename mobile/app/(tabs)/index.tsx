@@ -2,12 +2,10 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import * as Linking from 'expo-linking';
-import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -18,6 +16,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFeedback } from '../../src/components/FeedbackProvider';
 import { MaintenanceModal } from '../../src/components/MaintenanceModal';
 import { type MapLayerType, TacticalMap } from '../../src/components/TacticalMap';
 import { api, type ApiFuelLog, type ApiMaintenanceSummary } from '../../src/lib/api';
@@ -28,12 +27,14 @@ import { syncMaintenanceWidget } from '../../src/widgets/widget-sync';
 
 export default function CockpitScreen() {
   const router = useRouter();
+  const { showToast, showDialog } = useFeedback();
   const {
     devices,
     activeDevice,
     activeDeviceId,
     setActiveDeviceId,
     geofences,
+    alerts,
     socketConnected,
     lastEventText,
     biometricCmdGuard,
@@ -42,8 +43,12 @@ export default function CockpitScreen() {
     applyDeviceSettingsPatch,
   } = useTelemetry();
 
+  const unreadAlertCount = useMemo(
+    () => alerts.filter((a) => !a.acknowledgedAt).length,
+    [alerts],
+  );
+
   const [mapLayer, setMapLayer] = useState<MapLayerType>('standard');
-  const [showUserLoc, setShowUserLoc] = useState(false);
   const [recenterTrigger, setRecenterTrigger] = useState(0);
   const [sendingCmd, setSendingCmd] = useState<string | null>(null);
   const [bindModalOpen, setBindModalOpen] = useState(false);
@@ -76,17 +81,6 @@ export default function CockpitScreen() {
     setRecenterTrigger((n) => n + 1);
   };
 
-  const toggleUserLocation = async () => {
-    if (!showUserLoc) {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Location Permission', 'Grant location access to see your position on the map.');
-        return;
-      }
-    }
-    setShowUserLoc((v) => !v);
-  };
-
   const sendQuickCommand = async (
     commandType: 'locate' | 'arm' | 'disarm' | 'cut_oil' | 'resume_oil',
     label: string,
@@ -100,15 +94,12 @@ export default function CockpitScreen() {
         );
         if (!bio.success) return;
       }
-      const confirmed = await new Promise<boolean>((resolve) => {
-        Alert.alert(
-          'Cut Oil & Engine?',
-          `This will immobilize ${activeDevice.name} (${activeDevice.imei}).`,
-          [
-            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-            { text: 'Cut Oil', style: 'destructive', onPress: () => resolve(true) },
-          ],
-        );
+      const confirmed = await showDialog({
+        title: 'Cut Oil & Engine?',
+        message: `This will immobilize ${activeDevice.name} (${activeDevice.imei}).`,
+        tone: 'error',
+        confirmLabel: 'Cut Oil',
+        destructive: true,
       });
       if (!confirmed) return;
     }
@@ -121,9 +112,17 @@ export default function CockpitScreen() {
       if (commandType === 'disarm') setDeviceCommandPatch(activeDevice.id, { armed: false });
       if (commandType === 'cut_oil') setDeviceCommandPatch(activeDevice.id, { immobilized: true });
       if (commandType === 'resume_oil') setDeviceCommandPatch(activeDevice.id, { immobilized: false });
-      Alert.alert('Command Queued', `${label} sent to ${activeDevice.name}.`);
+      showToast({
+        title: 'Command Queued',
+        message: `${label} sent to ${activeDevice.name}.`,
+        tone: 'success',
+      });
     } catch (err) {
-      Alert.alert('Command Failed', err instanceof Error ? err.message : 'Unable to send command');
+      showToast({
+        title: 'Command Failed',
+        message: err instanceof Error ? err.message : 'Unable to send command',
+        tone: 'error',
+      });
     } finally {
       setSendingCmd(null);
     }
@@ -142,12 +141,20 @@ export default function CockpitScreen() {
     if (!activeDevice) return;
     await Clipboard.setStringAsync(`${activeDevice.lat.toFixed(6)}, ${activeDevice.lng.toFixed(6)}`);
     await Haptics.selectionAsync();
-    Alert.alert('Copied', 'Vehicle coordinates copied to clipboard.');
+    showToast({
+      title: 'Coordinates Copied',
+      message: `${activeDevice.lat.toFixed(5)}, ${activeDevice.lng.toFixed(5)}`,
+      tone: 'info',
+    });
   };
 
   const handleBindDevice = async () => {
     if (!bindImei.trim() || !bindName.trim()) {
-      Alert.alert('Missing Fields', 'Enter both IMEI and vehicle name.');
+      showToast({
+        title: 'Missing Fields',
+        message: 'Enter both IMEI and vehicle name.',
+        tone: 'warning',
+      });
       return;
     }
     setBinding(true);
@@ -163,8 +170,13 @@ export default function CockpitScreen() {
       setBindPlate('');
       await refreshAll();
       setActiveDeviceId(created.id);
+      showToast({ title: 'Tracker Bound', message: `${created.name} added to fleet.`, tone: 'success' });
     } catch (err) {
-      Alert.alert('Bind Failed', err instanceof Error ? err.message : 'Unable to bind tracker');
+      showToast({
+        title: 'Bind Failed',
+        message: err instanceof Error ? err.message : 'Unable to bind tracker',
+        tone: 'error',
+      });
     } finally {
       setBinding(false);
     }
@@ -201,12 +213,17 @@ export default function CockpitScreen() {
       });
       const logsRes = await api.listFuelLogs(activeDevice.id, 10).catch(() => ({ items: [] }));
       setFuelLogs(logsRes.items);
-      Alert.alert(
-        'Fuel Updated',
-        `Tank: ${res.device.fuelRemainingL?.toFixed(1)}L (${res.device.fuelPct}%)`,
-      );
+      showToast({
+        title: 'Fuel Updated',
+        message: `Tank: ${res.device.fuelRemainingL?.toFixed(1)}L (${res.device.fuelPct}%)`,
+        tone: 'success',
+      });
     } catch (err) {
-      Alert.alert('Fuel Error', err instanceof Error ? err.message : 'Failed to update fuel');
+      showToast({
+        title: 'Fuel Error',
+        message: err instanceof Error ? err.message : 'Failed to update fuel',
+        tone: 'error',
+      });
     } finally {
       setFuelSaving(false);
     }
@@ -232,12 +249,17 @@ export default function CockpitScreen() {
         lowFuelThresholdPct: updated.lowFuelThresholdPct ?? threshold,
       });
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert(
-        'Voge CU525 Applied',
-        `15.0L tank · 4.2 L/100km · ${updated.riderCargoKg ?? 145}kg load · Low alert ${threshold}%`,
-      );
+      showToast({
+        title: 'Voge CU525 Applied',
+        message: `15.0L tank · 4.2 L/100km · ${updated.riderCargoKg ?? 145}kg load · Low alert ${threshold}%`,
+        tone: 'success',
+      });
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to save specs');
+      showToast({
+        title: 'Error',
+        message: err instanceof Error ? err.message : 'Failed to save specs',
+        tone: 'error',
+      });
     } finally {
       setFuelSaving(false);
     }
@@ -253,7 +275,11 @@ export default function CockpitScreen() {
     if (!activeDevice) return;
     const km = Number(odoInput.trim());
     if (!Number.isFinite(km) || km < 0) {
-      Alert.alert('Invalid Odometer', 'Enter a valid non-negative KM value.');
+      showToast({
+        title: 'Invalid Odometer',
+        message: 'Enter a valid non-negative KM value.',
+        tone: 'warning',
+      });
       return;
     }
     setOdoSaving(true);
@@ -264,9 +290,17 @@ export default function CockpitScreen() {
       });
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setOdoModalOpen(false);
-      Alert.alert('Odometer Updated', `Set to ${Math.round(updated.odometerKm ?? km).toLocaleString()} km.`);
+      showToast({
+        title: 'Odometer Updated',
+        message: `Set to ${Math.round(updated.odometerKm ?? km).toLocaleString()} km.`,
+        tone: 'success',
+      });
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to save odometer');
+      showToast({
+        title: 'Error',
+        message: err instanceof Error ? err.message : 'Failed to save odometer',
+        tone: 'error',
+      });
     } finally {
       setOdoSaving(false);
     }
@@ -331,7 +365,7 @@ export default function CockpitScreen() {
         zoom={15}
         recenterTrigger={recenterTrigger}
         layer={mapLayer}
-        showUserLocation={showUserLoc}
+        showUserLocation={false}
         markers={mapMarkers}
         polylines={
           activeDevice && activeDevice.trail.length >= 2
@@ -375,12 +409,27 @@ export default function CockpitScreen() {
             <Pressable onPress={centerOnBike} style={styles.iconBtn}>
               <Ionicons name="locate-outline" size={18} color={COLORS.cyan} />
             </Pressable>
-            <Pressable onPress={() => void toggleUserLocation()} style={styles.iconBtn}>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/(tabs)/controls',
+                  params: { tab: 'alerts' },
+                })
+              }
+              style={styles.iconBtn}
+            >
               <Ionicons
-                name="person-outline"
+                name="notifications-outline"
                 size={18}
-                color={showUserLoc ? COLORS.cyan : COLORS.text}
+                color={unreadAlertCount > 0 ? COLORS.rose : COLORS.text}
               />
+              {unreadAlertCount > 0 ? (
+                <View style={styles.alertBadge}>
+                  <Text style={styles.alertBadgeText}>
+                    {unreadAlertCount > 99 ? '99+' : String(unreadAlertCount)}
+                  </Text>
+                </View>
+              ) : null}
             </Pressable>
             <Pressable onPress={() => setBindModalOpen(true)} style={styles.iconBtn}>
               <Ionicons name="add" size={20} color={COLORS.cyan} />
@@ -576,69 +625,79 @@ export default function CockpitScreen() {
               </Text>
             </Pressable>
 
-            <View style={styles.quickRow}>
-              <Pressable
-                disabled={sendingCmd !== null}
-                onPress={() => void sendQuickCommand('locate', 'Locate Now')}
-                style={styles.quickBtn}
-              >
-                {sendingCmd === 'locate' ? (
-                  <ActivityIndicator size="small" color={COLORS.cyan} />
-                ) : (
-                  <Ionicons name="radio-outline" size={16} color={COLORS.cyan} />
-                )}
-                <Text style={styles.quickBtnText}>Locate</Text>
-              </Pressable>
-
-              <Pressable
-                disabled={sendingCmd !== null}
-                onPress={() =>
-                  void sendQuickCommand(
-                    activeDevice.armed ? 'disarm' : 'arm',
-                    activeDevice.armed ? 'Disable Alarm' : 'Enable Alarm',
-                  )
-                }
-                style={styles.quickBtn}
-              >
-                <Ionicons
-                  name={activeDevice.armed ? 'lock-open-outline' : 'lock-closed-outline'}
-                  size={16}
-                  color={activeDevice.armed ? COLORS.amber : COLORS.emerald}
-                />
-                <Text style={styles.quickBtnText}>
-                  {activeDevice.armed ? 'Disable Alarm' : 'Enable Alarm'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                disabled={sendingCmd !== null}
-                onPress={() =>
-                  void sendQuickCommand(
-                    activeDevice.immobilized ? 'resume_oil' : 'cut_oil',
-                    activeDevice.immobilized ? 'Resume Oil' : 'Cut Oil',
-                  )
-                }
-                style={[styles.quickBtn, !activeDevice.immobilized && styles.quickBtnDanger]}
-              >
-                <Ionicons
-                  name="flash-off-outline"
-                  size={16}
-                  color={activeDevice.immobilized ? COLORS.emerald : COLORS.rose}
-                />
-                <Text
-                  style={[
-                    styles.quickBtnText,
-                    { color: activeDevice.immobilized ? COLORS.emerald : COLORS.rose },
-                  ]}
+            <View style={styles.quickGrid}>
+              <View style={styles.quickRow}>
+                <Pressable
+                  disabled={sendingCmd !== null}
+                  onPress={() => void sendQuickCommand('locate', 'Locate Now')}
+                  style={styles.quickBtn}
                 >
-                  {activeDevice.immobilized ? 'Resume' : 'Cut Oil'}
-                </Text>
-              </Pressable>
+                  {sendingCmd === 'locate' ? (
+                    <ActivityIndicator size="small" color={COLORS.cyan} />
+                  ) : (
+                    <Ionicons name="radio-outline" size={16} color={COLORS.cyan} />
+                  )}
+                  <Text style={styles.quickBtnText} numberOfLines={1} ellipsizeMode="tail">
+                    Locate
+                  </Text>
+                </Pressable>
 
-              <Pressable onPress={openDirections} style={styles.quickBtn}>
-                <Ionicons name="navigate-outline" size={16} color={COLORS.text} />
-                <Text style={styles.quickBtnText}>Route</Text>
-              </Pressable>
+                <Pressable
+                  disabled={sendingCmd !== null}
+                  onPress={() =>
+                    void sendQuickCommand(
+                      activeDevice.armed ? 'disarm' : 'arm',
+                      activeDevice.armed ? 'Disable Alarm' : 'Enable Alarm',
+                    )
+                  }
+                  style={styles.quickBtn}
+                >
+                  <Ionicons
+                    name={activeDevice.armed ? 'lock-open-outline' : 'lock-closed-outline'}
+                    size={16}
+                    color={activeDevice.armed ? COLORS.amber : COLORS.emerald}
+                  />
+                  <Text style={styles.quickBtnText} numberOfLines={1} ellipsizeMode="tail">
+                    {activeDevice.armed ? 'Disable Alarm' : 'Enable Alarm'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.quickRow}>
+                <Pressable
+                  disabled={sendingCmd !== null}
+                  onPress={() =>
+                    void sendQuickCommand(
+                      activeDevice.immobilized ? 'resume_oil' : 'cut_oil',
+                      activeDevice.immobilized ? 'Resume Oil' : 'Cut Oil',
+                    )
+                  }
+                  style={[styles.quickBtn, !activeDevice.immobilized && styles.quickBtnDanger]}
+                >
+                  <Ionicons
+                    name="flash-off-outline"
+                    size={16}
+                    color={activeDevice.immobilized ? COLORS.emerald : COLORS.rose}
+                  />
+                  <Text
+                    style={[
+                      styles.quickBtnText,
+                      { color: activeDevice.immobilized ? COLORS.emerald : COLORS.rose },
+                    ]}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {activeDevice.immobilized ? 'Resume Oil' : 'Cut Oil'}
+                  </Text>
+                </Pressable>
+
+                <Pressable onPress={openDirections} style={styles.quickBtn}>
+                  <Ionicons name="navigate-outline" size={16} color={COLORS.text} />
+                  <Text style={styles.quickBtnText} numberOfLines={1} ellipsizeMode="tail">
+                    Route
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           </>
         ) : (
@@ -880,6 +939,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  alertBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: COLORS.rose,
+    borderWidth: 1.5,
+    borderColor: COLORS.bg,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alertBadgeText: {
+    color: '#ffffff',
+    fontSize: 9,
+    fontWeight: '800',
+    fontFamily: MONO_FONT,
+  },
   fleetScroll: { gap: 8, paddingVertical: 10 },
   fleetPill: {
     flexDirection: 'row',
@@ -948,18 +1027,21 @@ const styles = StyleSheet.create({
   metricLabel: { color: COLORS.textDim, fontSize: 9, fontFamily: MONO_FONT },
   metricValue: { color: COLORS.text, fontSize: 14, fontWeight: '800', marginTop: 3 },
   metricUnit: { fontSize: 10, fontWeight: '500', color: COLORS.textMuted },
+  quickGrid: { gap: 8 },
   quickRow: { flexDirection: 'row', gap: 8 },
   quickBtn: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 6,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 11,
-    paddingVertical: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 11,
   },
   quickBtnDanger: {
     borderColor: COLORS.roseBorder,

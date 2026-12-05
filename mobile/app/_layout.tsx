@@ -6,6 +6,7 @@ import * as SystemUI from 'expo-system-ui';
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { FeedbackProvider } from '../src/components/FeedbackProvider';
 import { OpeningSplashAnimation } from '../src/components/OpeningSplashAnimation';
 import { api } from '../src/lib/api';
 import { subscribePushNotificationTaps } from '../src/lib/push';
@@ -163,7 +164,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <TelemetryProvider>
-        <RootNavigator />
+        <FeedbackProvider>
+          <RootNavigator />
+        </FeedbackProvider>
       </TelemetryProvider>
     </SafeAreaProvider>
   );

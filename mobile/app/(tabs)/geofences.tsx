@@ -3,7 +3,6 @@ import * as Haptics from 'expo-haptics';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -14,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFeedback } from '../../src/components/FeedbackProvider';
 import { TacticalMap } from '../../src/components/TacticalMap';
 import { api, type ApiGeofence } from '../../src/lib/api';
 import { useTelemetry } from '../../src/store/TelemetryProvider';
@@ -21,6 +21,7 @@ import { COLORS, MONO_FONT } from '../../src/theme/tokens';
 
 export default function GeofencesScreen() {
   const { geofences, activeDevice, refreshAll } = useTelemetry();
+  const { showToast, showDialog } = useFeedback();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
@@ -49,7 +50,7 @@ export default function GeofencesScreen() {
 
   const handleSave = async () => {
     if (!name.trim()) {
-      Alert.alert('Name Required', 'Enter a geofence name.');
+      showToast({ title: 'Name Required', message: 'Enter a geofence name.', tone: 'warning' });
       return;
     }
     setSaving(true);
@@ -70,7 +71,11 @@ export default function GeofencesScreen() {
         }
       } else {
         if (vertices.length < 3) {
-          Alert.alert('Need 3+ Points', 'Tap at least 3 points on the map for a polygon.');
+          showToast({
+            title: 'Need 3+ Points',
+            message: 'Tap at least 3 points on the map for a polygon.',
+            tone: 'warning',
+          });
           setSaving(false);
           return;
         }
@@ -88,8 +93,13 @@ export default function GeofencesScreen() {
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setModalOpen(false);
       await refreshAll();
+      showToast({ title: 'Geofence Saved', message: `"${name.trim()}" is active.`, tone: 'success' });
     } catch (err) {
-      Alert.alert('Save Failed', err instanceof Error ? err.message : 'Unable to create geofence');
+      showToast({
+        title: 'Save Failed',
+        message: err instanceof Error ? err.message : 'Unable to create geofence',
+        tone: 'error',
+      });
     } finally {
       setSaving(false);
     }
@@ -100,30 +110,43 @@ export default function GeofencesScreen() {
       await api.updateGeofence(gf.id, { active: !gf.active });
       await refreshAll();
     } catch (err) {
-      Alert.alert('Update Failed', err instanceof Error ? err.message : 'Unable to update');
+      showToast({
+        title: 'Update Failed',
+        message: err instanceof Error ? err.message : 'Unable to update',
+        tone: 'error',
+      });
     }
   };
 
   const handleDelete = (gf: ApiGeofence) => {
-    Alert.alert('Delete Geofence?', `Remove "${gf.name}"?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          void api.deleteGeofence(gf.id).then(refreshAll);
-        },
-      },
-    ]);
+    void showDialog({
+      title: 'Delete Geofence?',
+      message: `Remove "${gf.name}"?`,
+      tone: 'error',
+      confirmLabel: 'Delete',
+      destructive: true,
+    }).then((confirmed) => {
+      if (confirmed) {
+        void api.deleteGeofence(gf.id).then(refreshAll);
+      }
+    });
   };
 
   const bindToActive = async (gf: ApiGeofence) => {
     if (!activeDevice) return;
     try {
       await api.bindGeofence(activeDevice.id, gf.id);
-      Alert.alert('Bound', `"${gf.name}" is now monitoring ${activeDevice.name}.`);
+      showToast({
+        title: 'Geofence Bound',
+        message: `"${gf.name}" is now monitoring ${activeDevice.name}.`,
+        tone: 'success',
+      });
     } catch (err) {
-      Alert.alert('Bind Failed', err instanceof Error ? err.message : 'Unable to bind');
+      showToast({
+        title: 'Bind Failed',
+        message: err instanceof Error ? err.message : 'Unable to bind',
+        tone: 'error',
+      });
     }
   };
 

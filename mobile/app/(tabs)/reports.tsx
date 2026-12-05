@@ -6,7 +6,6 @@ import * as Updates from 'expo-updates';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFeedback } from '../../src/components/FeedbackProvider';
 import { api, type ApiSummaryReport } from '../../src/lib/api';
 import { authenticateWithBiometrics, getBiometricCapabilities } from '../../src/lib/biometrics';
 import { registerExpoPushToken } from '../../src/lib/push';
@@ -24,6 +24,7 @@ import { COLORS, MONO_FONT, TABULAR_NUMS } from '../../src/theme/tokens';
 import { syncAllWidgets } from '../../src/widgets/widget-sync';
 
 export default function ReportsAndSettingsScreen() {
+  const { showToast, showDialog } = useFeedback();
   const {
     user,
     devices,
@@ -83,10 +84,14 @@ export default function ReportsAndSettingsScreen() {
         await Sharing.shareAsync(file.uri, { mimeType: 'text/csv' });
       } else {
         await Clipboard.setStringAsync(csv);
-        Alert.alert('Copied CSV', 'Report CSV copied to clipboard.');
+        showToast({ title: 'Copied CSV', message: 'Report CSV copied to clipboard.', tone: 'info' });
       }
     } catch (err) {
-      Alert.alert('Export Failed', err instanceof Error ? err.message : 'Unable to export CSV');
+      showToast({
+        title: 'Export Failed',
+        message: err instanceof Error ? err.message : 'Unable to export CSV',
+        tone: 'error',
+      });
     } finally {
       setExporting(false);
     }
@@ -103,13 +108,25 @@ export default function ReportsAndSettingsScreen() {
       });
       if (created.shareToken) {
         await Clipboard.setStringAsync(created.shareToken);
-        Alert.alert('Share Token Copied', `24h public token: ${created.shareToken}`);
+        showToast({
+          title: 'Share Token Copied',
+          message: `24h public token: ${created.shareToken}`,
+          tone: 'success',
+        });
       } else {
-        Alert.alert('Shared', `Access granted to ${shareEmail.trim()}`);
+        showToast({
+          title: 'Shared',
+          message: `Access granted to ${shareEmail.trim()}`,
+          tone: 'success',
+        });
         setShareEmail('');
       }
     } catch (err) {
-      Alert.alert('Share Failed', err instanceof Error ? err.message : 'Unable to share device');
+      showToast({
+        title: 'Share Failed',
+        message: err instanceof Error ? err.message : 'Unable to share device',
+        tone: 'error',
+      });
     } finally {
       setSharing(false);
     }
@@ -125,51 +142,79 @@ export default function ReportsAndSettingsScreen() {
 
   const handleSyncWidgets = async () => {
     await syncAllWidgets(devices, activeDeviceId, alerts);
-    Alert.alert('Widgets Synced', 'All 3 Android home screen widgets updated.');
+    showToast({
+      title: 'Widgets Synced',
+      message: 'All 3 Android home screen widgets updated.',
+      tone: 'success',
+    });
   };
 
   const handleTestPush = async () => {
     try {
       const res = await registerExpoPushToken();
       if (!res.token) {
-        Alert.alert('Push Notifications', res.status);
+        showToast({ title: 'Push Notifications', message: res.status, tone: 'warning' });
         return;
       }
       const testRes = await api.sendTestPush();
       if (testRes.ok) {
-        Alert.alert(
-          'Push Notifications',
-          `Test push dispatched via Knock.\nToken: ${res.token}`,
-        );
+        showToast({
+          title: 'Test Push Dispatched',
+          message: `Sent via Knock · ${res.token}`,
+          tone: 'success',
+        });
       } else {
-        Alert.alert(
-          'Push Registered',
-          `${testRes.reason ?? 'Knock test push unavailable'}\nToken: ${res.token}`,
-        );
+        showToast({
+          title: 'Push Registered',
+          message: `${testRes.reason ?? 'Knock test push unavailable'}\nToken: ${res.token}`,
+          tone: 'info',
+        });
       }
     } catch (err) {
-      Alert.alert('Push Error', err instanceof Error ? err.message : 'Unable to register');
+      showToast({
+        title: 'Push Error',
+        message: err instanceof Error ? err.message : 'Unable to register',
+        tone: 'error',
+      });
     }
   };
 
   const handleCheckOtaUpdate = async () => {
     if (!Updates.isEnabled) {
-      Alert.alert('OTA Updates', 'OTA updates are active in standalone/release builds.');
+      showToast({
+        title: 'OTA Updates',
+        message: 'OTA updates are active in standalone/release builds.',
+        tone: 'info',
+      });
       return;
     }
     setCheckingOta(true);
     try {
       const update = await Updates.checkForUpdateAsync();
       if (!update.isAvailable) {
-        Alert.alert('Up to Date', 'You are running the latest GeoPulse bundle.');
+        showToast({
+          title: 'Up to Date',
+          message: 'You are running the latest GeoPulse bundle.',
+          tone: 'success',
+        });
         return;
       }
       await Updates.fetchUpdateAsync();
-      Alert.alert('Update Downloaded', 'Restarting GeoPulse to apply the update.', [
-        { text: 'Restart Now', onPress: () => void Updates.reloadAsync() },
-      ]);
+      const reload = await showDialog({
+        title: 'Update Downloaded',
+        message: 'Restart GeoPulse now to apply the latest OTA update?',
+        tone: 'success',
+        confirmLabel: 'Restart Now',
+      });
+      if (reload) {
+        void Updates.reloadAsync();
+      }
     } catch (err) {
-      Alert.alert('Update Check Failed', err instanceof Error ? err.message : 'Unable to check');
+      showToast({
+        title: 'Update Check Failed',
+        message: err instanceof Error ? err.message : 'Unable to check',
+        tone: 'error',
+      });
     } finally {
       setCheckingOta(false);
     }
