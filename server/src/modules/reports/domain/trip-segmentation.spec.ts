@@ -47,4 +47,18 @@ describe('trip-segmentation', () => {
     expect(stops).toHaveLength(1);
     expect(stops[0].durationMin).toBe(5);
   });
+
+  it('ignores Null Island and teleportation spikes when computing trip distance', () => {
+    const pts = [
+      makePos(1, 33.91, -6.92, 30, 0),
+      makePos(2, 0, 0, 20, 2),
+      makePos(3, 48.8566, 2.3522, 25, 3),
+      makePos(4, 33.92, -6.91, 35, 4),
+    ];
+
+    const trips = segmentTrips(pts, 8.0, 1.5);
+    expect(trips).toHaveLength(1);
+    expect(trips[0].distanceKm).toBeLessThan(5);
+    expect(trips[0].pointCount).toBe(2);
+  });
 });

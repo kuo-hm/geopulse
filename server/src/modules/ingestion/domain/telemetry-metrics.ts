@@ -1,4 +1,4 @@
-import { haversineKm } from '../../../common/geo.js';
+import { haversineKm, isRealisticJump, isValidCoordinate } from '../../../common/geo.js';
 import type { Device } from '../../../db/schema.js';
 import { computeSegmentFuelL } from '../../reports/domain/fuel-model.js';
 import type { TelemetryPayload } from './telemetry.types.js';
@@ -54,10 +54,22 @@ export function computeTelemetryMetrics(
     data.speedKmh >= 2 ? 'moving' : accOn ? 'idle' : 'parked';
 
   let addedKm = 0;
-  if (data.gpsValid && device.lastLat != null && device.lastLon != null) {
+  if (
+    data.gpsValid &&
+    isValidCoordinate(data.lat, data.lon) &&
+    device.lastLat != null &&
+    device.lastLon != null
+  ) {
     const dist = haversineKm(device.lastLat, device.lastLon, data.lat, data.lon);
     const isMoving = data.speedKmh >= 2 || accOn || dist >= 0.03;
-    if (dist < 50 && isMoving) addedKm = dist; // ignore parked GPS jitter & jump artifacts
+    const realistic =
+      device.lastSeenAt == null
+        ? dist < 50
+        : isRealisticJump(
+            { lat: device.lastLat, lon: device.lastLon, recordedAt: device.lastSeenAt },
+            { lat: data.lat, lon: data.lon, recordedAt },
+          );
+    if (realistic && isMoving) addedKm = dist; // ignore parked GPS jitter & jump artifacts
   }
 
   const tankCapacity = device.fuelTankCapacityL > 0 ? device.fuelTankCapacityL : 15.0;

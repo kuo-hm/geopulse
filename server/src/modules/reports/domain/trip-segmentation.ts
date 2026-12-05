@@ -1,4 +1,4 @@
-import { haversineKm } from '../../../common/geo.js';
+import { haversineKm, sanitizePositionTrack } from '../../../common/geo.js';
 import type { Position } from '../../../db/schema.js';
 import { computeSegmentFuelL, type FuelProfileKey } from './fuel-model.js';
 
@@ -31,12 +31,13 @@ export function round2(n: number): number {
 }
 
 export function segmentTrips(
-  pts: Position[],
+  rawPts: Position[],
   fuelLPer100Km: number,
   fuelPricePerLiter: number,
   fuelProfile?: FuelProfileKey | null,
   riderCargoKg?: number | null,
 ): TripSegment[] {
+  const pts = sanitizePositionTrack(rawPts);
   if (pts.length < 2) return [];
   const trips: TripSegment[] = [];
   let current: Position[] = [];
@@ -133,7 +134,8 @@ function finalizeTrip(
   };
 }
 
-export function segmentStops(pts: Position[]): StopSegment[] {
+export function segmentStops(rawPts: Position[]): StopSegment[] {
+  const pts = sanitizePositionTrack(rawPts);
   const stops: StopSegment[] = [];
   let stopStart: Position | null = null;
   let stopEnd: Position | null = null;

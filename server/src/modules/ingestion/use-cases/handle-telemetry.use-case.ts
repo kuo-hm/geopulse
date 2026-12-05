@@ -9,6 +9,7 @@ import { AcknowledgeCommandUseCase } from '../../commands/use-cases/acknowledge-
 import { EvaluateDeviceGeofencesUseCase } from '../../geofences/use-cases/evaluate-device-geofences.use-case.js';
 import { EvaluateMaintenanceAlertsUseCase } from '../../maintenance/use-cases/evaluate-maintenance-alerts.use-case.js';
 import { RealtimeBroadcasterService } from '../../notifications/realtime-broadcaster.service.js';
+import { isRealisticJump, isValidCoordinate } from '../../../common/geo.js';
 import { computeTelemetryMetrics } from '../domain/telemetry-metrics.js';
 import type { TelemetryPayload } from '../domain/telemetry.types.js';
 import { UnregisteredTelemetryLogger } from '../unregistered-telemetry.logger.js';
@@ -43,24 +44,37 @@ export class HandleTelemetryUseCase {
     }
 
     const recordedAt = data.recordedAt ? new Date(data.recordedAt) : new Date();
+    const hasValidPosition =
+      data.gpsValid &&
+      isValidCoordinate(data.lat, data.lon) &&
+      (device.lastLat == null ||
+        device.lastLon == null ||
+        device.lastSeenAt == null ||
+        isRealisticJump(
+          { lat: device.lastLat, lon: device.lastLon, recordedAt: device.lastSeenAt },
+          { lat: data.lat, lon: data.lon, recordedAt },
+        ));
     const metrics = computeTelemetryMetrics(device, data, recordedAt);
 
-    const [pos] = await this.db
-      .insert(positions)
-      .values({
-        deviceId: device.id,
-        lat: data.lat,
-        lon: data.lon,
-        speedKmh: data.speedKmh,
-        course: data.course,
-        altitude: data.altitude ?? 0,
-        gpsValid: data.gpsValid,
-        accOn: metrics.accOn,
-        fuelPct: metrics.nextFuelPct ?? null,
-        rawPayload: data.rawPayload,
-        recordedAt,
-      })
-      .returning();
+    let pos: typeof positions.$inferSelect | undefined;
+    if (hasValidPosition) {
+      [pos] = await this.db
+        .insert(positions)
+        .values({
+          deviceId: device.id,
+          lat: data.lat,
+          lon: data.lon,
+          speedKmh: data.speedKmh,
+          course: data.course,
+          altitude: data.altitude ?? 0,
+          gpsValid: data.gpsValid,
+          accOn: metrics.accOn,
+          fuelPct: metrics.nextFuelPct ?? null,
+          rawPayload: data.rawPayload,
+          recordedAt,
+        })
+        .returning();
+    }
 
     const [updatedDevice] = await this.db
       .update(devices)
@@ -68,10 +82,10 @@ export class HandleTelemetryUseCase {
         status: 'online',
         motionState: metrics.motionState,
         accOn: metrics.accOn,
-        lastLat: data.gpsValid ? data.lat : device.lastLat,
-        lastLon: data.gpsValid ? data.lon : device.lastLon,
+        lastLat: hasValidPosition ? data.lat : device.lastLat,
+        lastLon: hasValidPosition ? data.lon : device.lastLon,
         lastAltitude:
-          data.gpsValid && data.altitude != null ? data.altitude : device.lastAltitude,
+          hasValidPosition && data.altitude != null ? data.altitude : device.lastAltitude,
         lastSpeedKmh: data.speedKmh,
         lastCourse: data.course,
         batteryPct: metrics.batteryPct ?? device.batteryPct,
@@ -104,17 +118,19 @@ export class HandleTelemetryUseCase {
       86400,
     );
 
-    this.broadcaster.broadcastPosition(updatedDevice, {
-      ...pos,
-      batteryPct: updatedDevice.batteryPct,
-      externalVoltageV: updatedDevice.externalVoltageV,
-      externalPowerConnected: updatedDevice.externalPowerConnected,
-      fuelRemainingL: updatedDevice.fuelRemainingL,
-      fuelTankCapacityL: updatedDevice.fuelTankCapacityL,
-      fuelPct: updatedDevice.fuelPct,
-      lowFuelAlertState: updatedDevice.lowFuelAlertState,
-      odometerKm: updatedDevice.odometerKm,
-    });
+    if (pos) {
+      this.broadcaster.broadcastPosition(updatedDevice, {
+        ...pos,
+        batteryPct: updatedDevice.batteryPct,
+        externalVoltageV: updatedDevice.externalVoltageV,
+        externalPowerConnected: updatedDevice.externalPowerConnected,
+        fuelRemainingL: updatedDevice.fuelRemainingL,
+        fuelTankCapacityL: updatedDevice.fuelTankCapacityL,
+        fuelPct: updatedDevice.fuelPct,
+        lowFuelAlertState: updatedDevice.lowFuelAlertState,
+        odometerKm: updatedDevice.odometerKm,
+      });
+    }
 
     if (data.commandAck) {
       await this.ackCommand.execute(updatedDevice, [data.commandAck], data.rawPayload);
@@ -124,7 +140,7 @@ export class HandleTelemetryUseCase {
 
     await this.evaluateAlarms.execute(device, updatedDevice, data, metrics, recordedAt);
 
-    if (data.gpsValid) {
+    if (hasValidPosition) {
       const transitions = await this.evaluateGeofences.execute(device.id, data.lat, data.lon);
       for (const tr of transitions) {
         await this.createAlert.execute(updatedDevice, {
