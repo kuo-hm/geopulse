@@ -42,4 +42,19 @@ export const reportsApi = {
       `/devices/${deviceId}/positions?${qs.toString()}`,
     );
   },
+
+  getPositionsBatch: (
+    deviceId: number,
+    ranges: Array<{ id: string; from: string; to: string }>,
+    limitPerRange = 1000,
+  ) =>
+    http.post<{
+      deviceId: number;
+      tracks: Array<{
+        id: string;
+        from: string;
+        to: string;
+        items: ApiPosition[];
+      }>;
+    }>(`/devices/${deviceId}/positions/batch`, { ranges, limitPerRange }),
 };

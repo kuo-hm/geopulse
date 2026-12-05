@@ -56,6 +56,18 @@ export const queryKeys = {
       limit?: number,
       after?: number,
     ) => ['devices', deviceId, 'positions', from, to, limit, after] as const,
+    positionsBatch: (
+      deviceId: number,
+      ranges: Array<{ id: string; from: string; to: string }>,
+      limitPerRange?: number,
+    ) =>
+      [
+        'devices',
+        deviceId,
+        'positionsBatch',
+        ranges.map((r) => `${r.id}:${r.from}:${r.to}`).join('|'),
+        limitPerRange,
+      ] as const,
     maintenance: (deviceId: number) =>
       ['devices', deviceId, 'maintenance'] as const,
     maintenanceLogs: (deviceId: number, limit?: number) =>
@@ -384,6 +396,23 @@ export function usePositionsQuery(
 // ---------------------------------------------------------------------------
 // Maintenance
 // ---------------------------------------------------------------------------
+
+export function usePositionsBatchQuery(
+  deviceId: number | null | undefined,
+  ranges: Array<{ id: string; from: string; to: string }>,
+  limitPerRange = 1000,
+) {
+  return useQuery({
+    queryKey: queryKeys.devices.positionsBatch(
+      deviceId ?? 0,
+      ranges,
+      limitPerRange,
+    ),
+    queryFn: () =>
+      reportsApi.getPositionsBatch(deviceId!, ranges, limitPerRange),
+    enabled: Boolean(deviceId && ranges.length > 0),
+  });
+}
 
 export function useMaintenanceQuery(
   deviceId: number | null | undefined,

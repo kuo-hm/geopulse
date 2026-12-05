@@ -3,14 +3,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   type GestureResponderEvent,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { type MapMarkerItem, TacticalMap } from '../../src/components/TacticalMap';
+import { type MapMarkerItem, type MapPolylineItem, TacticalMap } from '../../src/components/TacticalMap';
 import {
   api,
   type ApiPosition,
@@ -26,11 +28,34 @@ const RANGES = [
   { key: '30d', label: '30D', hours: 720 },
 ] as const;
 
+const TRACK_COLORS = [
+  COLORS.cyan,
+  '#a855f7',
+  COLORS.amber,
+  COLORS.emerald,
+  COLORS.rose,
+  '#3b82f6',
+] as const;
+
+function formatDateInput(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function shiftDateString(dateStr: string, deltaDays: number): string {
+  const parsed = new Date(`${dateStr}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return formatDateInput(new Date());
+  parsed.setDate(parsed.getDate() + deltaDays);
+  return formatDateInput(parsed);
+}
+
 async function fetchAllPositions(
   deviceId: number,
   from: string,
   to: string,
-  maxPoints = 4000,
+  maxPoints = 2000,
 ): Promise<ApiPosition[]> {
   const all: ApiPosition[] = [];
   let after: number | undefined;
@@ -50,11 +75,21 @@ export default function PlaybackScreen() {
   const fallbackLat = activeDevice?.lat ?? 33.88355;
   const fallbackLng = activeDevice?.lng ?? -6.96633;
 
-  const [rangeKey, setRangeKey] = useState<'24h' | '7d' | '30d'>('7d');
-  const [positions, setPositions] = useState<ApiPosition[]>([]);
+  const [rangeKey, setRangeKey] = useState<'24h' | '7d' | '30d' | 'custom'>('7d');
+  const [customFrom, setCustomFrom] = useState(() =>
+    formatDateInput(new Date(Date.now() - 7 * 24 * 3600 * 1000)),
+  );
+  const [customTo, setCustomTo] = useState(() => formatDateInput(new Date()));
+  const [dateModalOpen, setDateModalOpen] = useState(false);
+  const [draftFrom, setDraftFrom] = useState(customFrom);
+  const [draftTo, setDraftTo] = useState(customTo);
+
   const [trips, setTrips] = useState<ApiTripSegment[]>([]);
   const [stops, setStops] = useState<ApiStopSegment[]>([]);
-  const [selectedTripIdx, setSelectedTripIdx] = useState<number | null>(null);
+  const [selectedTripIndices, setSelectedTripIndices] = useState<number[]>([]);
+  const [allWindowMode, setAllWindowMode] = useState(false);
+  const [tracksByIndex, setTracksByIndex] = useState<Record<number, ApiPosition[]>>({});
+  const [allWindowPositions, setAllWindowPositions] = useState<ApiPosition[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingTrip, setLoadingTrip] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -64,18 +99,74 @@ export default function PlaybackScreen() {
   const [speedMult, setSpeedMult] = useState(2);
   const [trackWidth, setTrackWidth] = useState(1);
 
+  const resolveWindow = useCallback(() => {
+    if (rangeKey === 'custom') {
+      const start = new Date(`${customFrom}T00:00:00`);
+      const end = new Date(`${customTo}T23:59:59.999`);
+      const validStart = Number.isNaN(start.getTime())
+        ? new Date(Date.now() - 7 * 24 * 3600 * 1000)
+        : start;
+      const validEnd = Number.isNaN(end.getTime()) ? new Date() : end;
+      return {
+        from: (validStart <= validEnd ? validStart : validEnd).toISOString(),
+        to: (validStart <= validEnd ? validEnd : validStart).toISOString(),
+      };
+    }
+    const hours = RANGES.find((r) => r.key === rangeKey)?.hours ?? 168;
+    const to = new Date().toISOString();
+    const from = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+    return { from, to };
+  }, [rangeKey, customFrom, customTo]);
+
+  const loadTripsForIndices = useCallback(
+    async (
+      targetDeviceId: number,
+      tripList: ApiTripSegment[],
+      indices: number[],
+    ) => {
+      if (indices.length === 0) {
+        setTracksByIndex({});
+        return;
+      }
+      const ranges = indices
+        .map((idx) => {
+          const trip = tripList[idx];
+          if (!trip) return null;
+          return { id: String(idx), from: trip.startTime, to: trip.endTime };
+        })
+        .filter((r): r is { id: string; from: string; to: string } => r !== null)
+        .slice(0, 15);
+
+      if (ranges.length === 0) {
+        setTracksByIndex({});
+        return;
+      }
+
+      const res = await api.getPositionsBatch(targetDeviceId, ranges, 1000);
+      const nextMap: Record<number, ApiPosition[]> = {};
+      for (const track of res.tracks) {
+        const idx = Number(track.id);
+        if (Number.isInteger(idx)) {
+          nextMap[idx] = track.items;
+        }
+      }
+      setTracksByIndex(nextMap);
+    },
+    [],
+  );
+
   const loadPlayback = useCallback(async () => {
     if (!deviceId) return;
     setLoading(true);
     setPlaying(false);
     setCursor(0);
-    setSelectedTripIdx(null);
+    setSelectedTripIndices([]);
+    setAllWindowMode(false);
+    setTracksByIndex({});
+    setAllWindowPositions([]);
     setErrorMsg(null);
     try {
-      const hours = RANGES.find((r) => r.key === rangeKey)?.hours ?? 168;
-      const to = new Date().toISOString();
-      const from = new Date(Date.now() - hours * 3600 * 1000).toISOString();
-
+      const { from, to } = resolveWindow();
       const [tripsRes, stopsRes] = await Promise.all([
         api.getTrips(deviceId, from, to),
         api.getStops(deviceId, from, to),
@@ -86,57 +177,92 @@ export default function PlaybackScreen() {
       setStops(stopsRes.stops);
 
       if (sortedTrips.length > 0) {
-        setSelectedTripIdx(0);
-        const pts = await fetchAllPositions(
-          deviceId,
-          sortedTrips[0].startTime,
-          sortedTrips[0].endTime,
-        );
-        setPositions(pts);
+        setSelectedTripIndices([0]);
+        await loadTripsForIndices(deviceId, sortedTrips, [0]);
       } else {
+        setAllWindowMode(true);
         const pts = await fetchAllPositions(deviceId, from, to, 2000);
-        setPositions(pts);
+        setAllWindowPositions(pts);
       }
     } catch (err) {
-      setPositions([]);
       setTrips([]);
       setStops([]);
+      setTracksByIndex({});
+      setAllWindowPositions([]);
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load playback');
     } finally {
       setLoading(false);
     }
-  }, [deviceId, rangeKey]);
+  }, [deviceId, loadTripsForIndices, resolveWindow]);
 
   useEffect(() => {
     void loadPlayback();
   }, [loadPlayback]);
 
-  const selectTrip = async (idx: number | null) => {
+  const toggleTripSelection = async (idx: number) => {
     if (!deviceId) return;
+    const exists = selectedTripIndices.includes(idx);
+    const nextIndices = exists
+      ? selectedTripIndices.filter((i) => i !== idx)
+      : [...selectedTripIndices, idx].slice(0, 15);
+
     setPlaying(false);
     setCursor(0);
-    setSelectedTripIdx(idx);
+    setAllWindowMode(false);
+    setSelectedTripIndices(nextIndices);
     setLoadingTrip(true);
     setErrorMsg(null);
     try {
-      if (idx === null) {
-        const hours = RANGES.find((r) => r.key === rangeKey)?.hours ?? 168;
-        const to = new Date().toISOString();
-        const from = new Date(Date.now() - hours * 3600 * 1000).toISOString();
-        const pts = await fetchAllPositions(deviceId, from, to, 2000);
-        setPositions(pts);
-      } else {
-        const trip = trips[idx];
-        if (!trip) return;
-        const pts = await fetchAllPositions(deviceId, trip.startTime, trip.endTime);
-        setPositions(pts);
-      }
+      await loadTripsForIndices(deviceId, trips, nextIndices);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load trip trajectory');
     } finally {
       setLoadingTrip(false);
     }
   };
+
+  const selectAllWindow = async () => {
+    if (!deviceId) return;
+    setPlaying(false);
+    setCursor(0);
+    setSelectedTripIndices([]);
+    setAllWindowMode(true);
+    setLoadingTrip(true);
+    setErrorMsg(null);
+    try {
+      const { from, to } = resolveWindow();
+      const pts = await fetchAllPositions(deviceId, from, to, 2000);
+      setAllWindowPositions(pts);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load window trajectory');
+    } finally {
+      setLoadingTrip(false);
+    }
+  };
+
+  const clearSelection = () => {
+    setPlaying(false);
+    setCursor(0);
+    setAllWindowMode(false);
+    setSelectedTripIndices([]);
+    setTracksByIndex({});
+    setAllWindowPositions([]);
+  };
+
+  const orderedSelectedIndices = useMemo(
+    () => [...selectedTripIndices].sort((a, b) => b - a),
+    [selectedTripIndices],
+  );
+
+  const positions = useMemo<ApiPosition[]>(() => {
+    if (allWindowMode) return allWindowPositions;
+    const combined: ApiPosition[] = [];
+    for (const idx of orderedSelectedIndices) {
+      const pts = tracksByIndex[idx];
+      if (pts && pts.length > 0) combined.push(...pts);
+    }
+    return combined;
+  }, [allWindowMode, allWindowPositions, orderedSelectedIndices, tracksByIndex]);
 
   useEffect(() => {
     if (!playing || positions.length < 2) return;
@@ -160,19 +286,45 @@ export default function PlaybackScreen() {
 
   const currentPoint = positions[cursor] ?? null;
 
-  const polylineCoords = useMemo(() => {
-    if (positions.length >= 2) {
-      return positions.map((p) => ({ latitude: p.lat, longitude: p.lon }));
-    }
-    if (selectedTripIdx !== null && trips[selectedTripIdx]) {
-      const t = trips[selectedTripIdx];
+  const polylines = useMemo<MapPolylineItem[]>(() => {
+    if (allWindowMode) {
+      if (allWindowPositions.length < 2) return [];
       return [
-        { latitude: t.startLat, longitude: t.startLon },
-        { latitude: t.endLat, longitude: t.endLon },
+        {
+          id: 'route-window',
+          coordinates: allWindowPositions.map((p) => ({ latitude: p.lat, longitude: p.lon })),
+          color: COLORS.cyan,
+          width: 4,
+        },
       ];
     }
-    return [];
-  }, [positions, selectedTripIdx, trips]);
+
+    const lines: MapPolylineItem[] = [];
+    selectedTripIndices.forEach((idx, slot) => {
+      const pts = tracksByIndex[idx];
+      const color = TRACK_COLORS[slot % TRACK_COLORS.length];
+      if (pts && pts.length >= 2) {
+        lines.push({
+          id: `trip-${idx}`,
+          coordinates: pts.map((p) => ({ latitude: p.lat, longitude: p.lon })),
+          color,
+          width: 4,
+        });
+      } else if (trips[idx]) {
+        const t = trips[idx];
+        lines.push({
+          id: `trip-${idx}`,
+          coordinates: [
+            { latitude: t.startLat, longitude: t.startLon },
+            { latitude: t.endLat, longitude: t.endLon },
+          ],
+          color,
+          width: 4,
+        });
+      }
+    });
+    return lines;
+  }, [allWindowMode, allWindowPositions, selectedTripIndices, tracksByIndex, trips]);
 
   const stopMarkers = useMemo(
     () =>
@@ -196,28 +348,61 @@ export default function PlaybackScreen() {
         title: deviceName,
         tintColor: COLORS.cyanBright,
       });
-    } else if (polylineCoords[0]) {
+    } else if (polylines[0]?.coordinates[0]) {
       list.push({
         id: 'playback-start',
-        latitude: polylineCoords[0].latitude,
-        longitude: polylineCoords[0].longitude,
+        latitude: polylines[0].coordinates[0].latitude,
+        longitude: polylines[0].coordinates[0].longitude,
         title: 'Start',
         tintColor: COLORS.emerald,
       });
     }
     return list;
-  }, [currentPoint, deviceName, polylineCoords, stopMarkers]);
+  }, [currentPoint, deviceName, polylines, stopMarkers]);
 
-  const mapLat = currentPoint?.lat ?? polylineCoords[0]?.latitude ?? fallbackLat;
-  const mapLng = currentPoint?.lon ?? polylineCoords[0]?.longitude ?? fallbackLng;
+  const selectedTotals = useMemo(
+    () =>
+      selectedTripIndices.reduce(
+        (acc, idx) => {
+          const t = trips[idx];
+          if (!t) return acc;
+          return {
+            distanceKm: acc.distanceKm + t.distanceKm,
+            fuelL: acc.fuelL + t.estimatedFuelL,
+          };
+        },
+        { distanceKm: 0, fuelL: 0 },
+      ),
+    [selectedTripIndices, trips],
+  );
+
+  const mapLat = currentPoint?.lat ?? polylines[0]?.coordinates[0]?.latitude ?? fallbackLat;
+  const mapLng = currentPoint?.lon ?? polylines[0]?.coordinates[0]?.longitude ?? fallbackLng;
+
+  const openDatePicker = () => {
+    setDraftFrom(customFrom);
+    setDraftTo(customTo);
+    setDateModalOpen(true);
+  };
+
+  const applyCustomDates = () => {
+    const startOk = /^\d{4}-\d{2}-\d{2}$/.test(draftFrom.trim());
+    const endOk = /^\d{4}-\d{2}-\d{2}$/.test(draftTo.trim());
+    if (!startOk || !endOk) return;
+    setCustomFrom(draftFrom.trim());
+    setCustomTo(draftTo.trim());
+    setRangeKey('custom');
+    setDateModalOpen(false);
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <View>
+        <View style={{ flex: 1, minWidth: 0, paddingRight: 8 }}>
           <Text style={styles.title}>Route Playback</Text>
-          <Text style={styles.sub}>
+          <Text style={styles.sub} numberOfLines={1}>
             {deviceName} · {positions.length} pts
+            {rangeKey === 'custom' ? ` · ${customFrom} → ${customTo}` : ''}
           </Text>
         </View>
         <View style={styles.rangeRow}>
@@ -232,6 +417,16 @@ export default function PlaybackScreen() {
               </Text>
             </Pressable>
           ))}
+          <Pressable
+            onPress={openDatePicker}
+            style={[styles.rangePill, styles.datePill, rangeKey === 'custom' && styles.rangePillActive]}
+          >
+            <Ionicons
+              name="calendar-outline"
+              size={14}
+              color={rangeKey === 'custom' ? COLORS.bg : COLORS.cyan}
+            />
+          </Pressable>
         </View>
       </View>
 
@@ -241,11 +436,7 @@ export default function PlaybackScreen() {
           longitude={mapLng}
           zoom={13}
           markers={markers}
-          polylines={
-            polylineCoords.length >= 2
-              ? [{ id: 'route', coordinates: polylineCoords, color: COLORS.cyan, width: 4 }]
-              : []
-          }
+          polylines={polylines}
         />
         {loading || loadingTrip ? (
           <View style={styles.loadingOverlay}>
@@ -318,58 +509,95 @@ export default function PlaybackScreen() {
 
       <ScrollView style={styles.tripsList} contentContainerStyle={{ paddingBottom: 20 }}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionLabel}>TRAJECTS ({trips.length})</Text>
-          {trips.length > 0 ? (
-            <Pressable
-              onPress={() => void selectTrip(null)}
-              style={[
-                styles.allChip,
-                selectedTripIdx === null && styles.allChipActive,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.allChipText,
-                  selectedTripIdx === null && { color: COLORS.cyanBright },
-                ]}
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sectionLabel}>
+              TRAJECTS ({trips.length})
+              {selectedTripIndices.length > 1
+                ? ` · ${selectedTripIndices.length} ON MAP (${selectedTotals.distanceKm.toFixed(1)} km)`
+                : ''}
+            </Text>
+          </View>
+          <View style={styles.sectionActions}>
+            {selectedTripIndices.length > 0 ? (
+              <Pressable onPress={clearSelection} style={styles.allChip}>
+                <Text style={styles.allChipText}>Clear</Text>
+              </Pressable>
+            ) : null}
+            {trips.length > 0 ? (
+              <Pressable
+                onPress={() => void selectAllWindow()}
+                style={[styles.allChip, allWindowMode && styles.allChipActive]}
               >
-                All Window
-              </Text>
-            </Pressable>
-          ) : null}
+                <Text
+                  style={[
+                    styles.allChipText,
+                    allWindowMode && { color: COLORS.cyanBright },
+                  ]}
+                >
+                  All Window
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
         {trips.length === 0 && !loading ? (
           <Text style={styles.emptyText}>
-            No trajects recorded in the last {rangeKey.toUpperCase()}. Try switching to 30D.
+            No trajects recorded in this date range. Try another date or 30D.
           </Text>
         ) : (
           trips.map((t, idx) => {
-            const selected = selectedTripIdx === idx;
+            const slot = selectedTripIndices.indexOf(idx);
+            const selected = slot !== -1;
+            const trackColor = selected ? TRACK_COLORS[slot % TRACK_COLORS.length] : COLORS.border;
             return (
               <Pressable
                 key={`${t.startTime}-${idx}`}
-                onPress={() => void selectTrip(idx)}
-                style={[styles.tripCard, selected && styles.tripCardActive]}
+                onPress={() => void toggleTripSelection(idx)}
+                style={[
+                  styles.tripCard,
+                  selected && {
+                    borderColor: trackColor,
+                    backgroundColor: 'rgba(34, 211, 238, 0.08)',
+                  },
+                ]}
               >
                 <View style={styles.tripHeader}>
-                  <Text style={styles.tripTime}>
-                    {new Date(t.startTime).toLocaleDateString([], {
-                      month: 'short',
-                      day: 'numeric',
-                    })}{' '}
-                    ·{' '}
-                    {new Date(t.startTime).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                    {' → '}
-                    {new Date(t.endTime).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </Text>
-                  <Text style={[styles.tripDist, TABULAR_NUMS]}>
+                  <View style={styles.tripTitleWrap}>
+                    <View
+                      style={[
+                        styles.checkBox,
+                        selected && { backgroundColor: trackColor, borderColor: trackColor },
+                      ]}
+                    >
+                      {selected ? (
+                        <Ionicons name="checkmark" size={12} color={COLORS.bg} />
+                      ) : null}
+                    </View>
+                    <Text style={styles.tripTime}>
+                      {new Date(t.startTime).toLocaleDateString([], {
+                        month: 'short',
+                        day: 'numeric',
+                      })}{' '}
+                      ·{' '}
+                      {new Date(t.startTime).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                      {' → '}
+                      {new Date(t.endTime).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.tripDist,
+                      TABULAR_NUMS,
+                      selected && { color: trackColor },
+                    ]}
+                  >
                     {t.distanceKm.toFixed(1)} km
                   </Text>
                 </View>
@@ -382,6 +610,113 @@ export default function PlaybackScreen() {
           })
         )}
       </ScrollView>
+
+      {/* Custom Date Range Modal */}
+      <Modal
+        visible={dateModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDateModalOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setDateModalOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={() => undefined}>
+            <Text style={styles.modalTitle}>Filter Playback Dates</Text>
+
+            <View style={styles.quickDateRow}>
+              <Pressable
+                onPress={() => {
+                  const today = formatDateInput(new Date());
+                  setDraftFrom(today);
+                  setDraftTo(today);
+                }}
+                style={styles.quickDateChip}
+              >
+                <Text style={styles.quickDateText}>Today</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  const yest = formatDateInput(new Date(Date.now() - 24 * 3600 * 1000));
+                  setDraftFrom(yest);
+                  setDraftTo(yest);
+                }}
+                style={styles.quickDateChip}
+              >
+                <Text style={styles.quickDateText}>Yesterday</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setDraftFrom(formatDateInput(new Date(Date.now() - 3 * 24 * 3600 * 1000)));
+                  setDraftTo(formatDateInput(new Date()));
+                }}
+                style={styles.quickDateChip}
+              >
+                <Text style={styles.quickDateText}>Last 3D</Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.dateFieldLabel}>FROM (YYYY-MM-DD)</Text>
+            <View style={styles.dateInputRow}>
+              <Pressable
+                onPress={() => setDraftFrom((d) => shiftDateString(d, -1))}
+                style={styles.stepBtn}
+              >
+                <Text style={styles.stepBtnText}>-1d</Text>
+              </Pressable>
+              <TextInput
+                value={draftFrom}
+                onChangeText={setDraftFrom}
+                placeholder="2026-12-01"
+                placeholderTextColor={COLORS.textDim}
+                style={styles.dateInput}
+              />
+              <Pressable
+                onPress={() => setDraftFrom((d) => shiftDateString(d, 1))}
+                style={styles.stepBtn}
+              >
+                <Text style={styles.stepBtnText}>+1d</Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.dateFieldLabel}>TO (YYYY-MM-DD)</Text>
+            <View style={styles.dateInputRow}>
+              <Pressable
+                onPress={() => setDraftTo((d) => shiftDateString(d, -1))}
+                style={styles.stepBtn}
+              >
+                <Text style={styles.stepBtnText}>-1d</Text>
+              </Pressable>
+              <TextInput
+                value={draftTo}
+                onChangeText={setDraftTo}
+                placeholder="2026-12-05"
+                placeholderTextColor={COLORS.textDim}
+                style={styles.dateInput}
+              />
+              <Pressable
+                onPress={() => setDraftTo((d) => shiftDateString(d, 1))}
+                style={styles.stepBtn}
+              >
+                <Text style={styles.stepBtnText}>+1d</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setDateModalOpen(false)}
+                style={[styles.modalBtn, styles.modalCancelBtn]}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                onPress={applyCustomDates}
+                style={[styles.modalBtn, styles.modalApplyBtn]}
+              >
+                <Text style={styles.modalApplyText}>Apply Dates</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -405,7 +740,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
+  datePill: { paddingHorizontal: 9 },
   rangePillActive: { backgroundColor: COLORS.cyan, borderColor: COLORS.cyan },
   rangeText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700', fontFamily: MONO_FONT },
   mapWrap: {
@@ -476,13 +814,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
+    gap: 8,
   },
   sectionLabel: {
     color: COLORS.textDim,
     fontSize: 11,
     fontFamily: MONO_FONT,
-    letterSpacing: 1.2,
+    letterSpacing: 1.1,
   },
+  sectionActions: { flexDirection: 'row', gap: 6 },
   allChip: {
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -502,12 +842,85 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 8,
   },
-  tripCardActive: {
-    borderColor: COLORS.cyan,
-    backgroundColor: COLORS.cyanDim,
+  tripHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  tripTitleWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  checkBox: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderBright,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  tripHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   tripTime: { color: COLORS.text, fontSize: 13, fontWeight: '700' },
   tripDist: { color: COLORS.cyan, fontSize: 13, fontFamily: MONO_FONT, fontWeight: '700' },
-  tripMeta: { color: COLORS.textMuted, fontSize: 12, marginTop: 4 },
+  tripMeta: { color: COLORS.textMuted, fontSize: 12, marginTop: 4, paddingLeft: 26 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.78)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.borderBright,
+    padding: 18,
+    gap: 10,
+  },
+  modalTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
+  quickDateRow: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  quickDateChip: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceElevated,
+    alignItems: 'center',
+  },
+  quickDateText: { color: COLORS.cyanBright, fontSize: 12, fontWeight: '700' },
+  dateFieldLabel: {
+    color: COLORS.textDim,
+    fontSize: 10,
+    fontFamily: MONO_FONT,
+    marginTop: 4,
+  },
+  dateInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  stepBtnText: { color: COLORS.textMuted, fontSize: 12, fontFamily: MONO_FONT, fontWeight: '700' },
+  dateInput: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: COLORS.text,
+    fontFamily: MONO_FONT,
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  modalBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+  },
+  modalCancelBtn: { backgroundColor: COLORS.surfaceElevated, borderColor: COLORS.border },
+  modalCancelText: { color: COLORS.textMuted, fontWeight: '700', fontSize: 14 },
+  modalApplyBtn: { backgroundColor: COLORS.cyan, borderColor: COLORS.cyan },
+  modalApplyText: { color: COLORS.bg, fontWeight: '800', fontSize: 14 },
 });

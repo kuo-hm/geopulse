@@ -62,6 +62,7 @@ export const api = {
   getSummaryCsvUrl: reportsApi.getSummaryCsvUrl,
   getTrips: reportsApi.getTrips,
   getPositions: reportsApi.getPositions,
+  getPositionsBatch: reportsApi.getPositionsBatch,
 
   // Maintenance
   getMaintenance: maintenanceApi.getSummary,

@@ -706,6 +706,20 @@ class MobileApiClient {
     );
   }
 
+  getPositionsBatch(
+    deviceId: number,
+    ranges: Array<{ id: string; from: string; to: string }>,
+    limitPerRange = 1000,
+  ) {
+    return this.request<{
+      deviceId: number;
+      tracks: Array<{ id: string; from: string; to: string; items: ApiPosition[] }>;
+    }>(`/devices/${deviceId}/positions/batch`, {
+      method: 'POST',
+      body: JSON.stringify({ ranges, limitPerRange }),
+    });
+  }
+
   registerPushToken(platform: 'ios' | 'android' | 'web', token: string) {
     return this.request<ApiPushToken>('/notifications/push-tokens', {
       method: 'POST',

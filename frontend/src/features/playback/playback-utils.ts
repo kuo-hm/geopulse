@@ -9,6 +9,15 @@ import { formatShortTime } from '@/lib/utils/format';
 
 export type PlaybackSpeedMultiplier = 1 | 2 | 5 | 10;
 
+export const PLAYBACK_TRACK_COLORS = [
+  '#22d3ee',
+  '#a855f7',
+  '#f59e0b',
+  '#10b981',
+  '#f43f5e',
+  '#3b82f6',
+] as const;
+
 export function mapPositionsToPlaybackPoints(
   positions: ApiPosition[],
 ): PlaybackPoint[] {
@@ -114,6 +123,24 @@ export function buildSpeedSegmentedGeoJson(
           [pointA.lng, pointA.lat],
           [pointB.lng, pointB.lat],
         ],
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+export function buildMultiTrackGeoJson(
+  tracks: Array<{ id: string; color: string; points: PlaybackPoint[] }>,
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  for (const track of tracks) {
+    if (track.points.length < 2) continue;
+    features.push({
+      type: 'Feature',
+      properties: { color: track.color, trackId: track.id },
+      geometry: {
+        type: 'LineString',
+        coordinates: track.points.map((p) => [p.lng, p.lat]),
       },
     });
   }

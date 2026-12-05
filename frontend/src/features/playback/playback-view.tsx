@@ -5,11 +5,11 @@ import type { MapRef } from 'react-map-gl/maplibre';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Map, { Layer, Marker, Source } from 'react-map-gl/maplibre';
 import { TacticalMapControls } from '@/components/map/tactical-map-controls';
-import type { PlaybackSession } from '@/lib/api';
+import type { PlaybackPoint, PlaybackSession } from '@/lib/api';
 import {
   DEFAULT_LATITUDE,
   DEFAULT_LONGITUDE,
-  usePositionsQuery,
+  usePositionsBatchQuery,
   useTripsQuery,
 } from '@/lib/api';
 import {
@@ -18,18 +18,28 @@ import {
 } from '@/lib/map/map-style';
 import { formatShortTime } from '@/lib/utils/format';
 import { useTelemetryStore } from '@/store/use-telemetry-store';
-import { PlaybackSessionList } from './components/playback-session-list';
+import {
+  type PlaybackRangePreset,
+  PlaybackSessionList,
+} from './components/playback-session-list';
 import { PlaybackTimelineBar } from './components/playback-timeline-bar';
 import type { PlaybackSpeedMultiplier } from './playback-utils';
 import {
+  buildMultiTrackGeoJson,
   buildSpeedSegmentedGeoJson,
   computePlaybackDisplayTime,
   interpolatePlaybackCursor,
   mapPositionsToPlaybackPoints,
   mapTripToPlaybackSession,
+  PLAYBACK_TRACK_COLORS,
 } from './playback-utils';
 
-const PLAYBACK_LOOKBACK_DAYS = 30;
+function formatLocalDateInput(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export function PlaybackView() {
   const mapRef = useRef<MapRef | null>(null);
@@ -48,7 +58,14 @@ export function PlaybackView() {
 
   const [mapStyle, setMapStyle] =
     useState<StyleSpecification>(FALLBACK_DARK_STYLE);
-  const [selectedSessionId, setSelectedSessionId] = useState<string>('');
+  const [rangePreset, setRangePreset] = useState<PlaybackRangePreset>('30d');
+  const [customFromDate, setCustomFromDate] = useState(() =>
+    formatLocalDateInput(new Date(Date.now() - 7 * 24 * 3600 * 1000)),
+  );
+  const [customToDate, setCustomToDate] = useState(() =>
+    formatLocalDateInput(new Date()),
+  );
+  const [selectedSessionIds, setSelectedSessionIds] = useState<string[]>([]);
   const [isListOpen, setIsListOpen] = useState(true);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -57,14 +74,27 @@ export function PlaybackView() {
   const [progressIndex, setProgressIndex] = useState(0);
 
   const queryWindow = useMemo(() => {
+    if (rangePreset === 'custom') {
+      const start = new Date(`${customFromDate}T00:00:00`);
+      const end = new Date(`${customToDate}T23:59:59.999`);
+      const safeStart = Number.isNaN(start.getTime())
+        ? new Date(Date.now() - 7 * 24 * 3600 * 1000)
+        : start;
+      const safeEnd = Number.isNaN(end.getTime()) ? new Date() : end;
+      return {
+        from: (safeStart <= safeEnd ? safeStart : safeEnd).toISOString(),
+        to: (safeStart <= safeEnd ? safeEnd : safeStart).toISOString(),
+      };
+    }
+
+    const hours =
+      rangePreset === '24h' ? 24 : rangePreset === '7d' ? 7 * 24 : 30 * 24;
     const nowMs = Date.now();
     return {
-      from: new Date(
-        nowMs - PLAYBACK_LOOKBACK_DAYS * 24 * 3600 * 1000,
-      ).toISOString(),
+      from: new Date(nowMs - hours * 3600 * 1000).toISOString(),
       to: new Date(nowMs).toISOString(),
     };
-  }, []);
+  }, [rangePreset, customFromDate, customToDate]);
 
   useEffect(() => {
     let mounted = true;
@@ -83,46 +113,110 @@ export function PlaybackView() {
   );
 
   const sessions = useMemo(
-    () => (tripsResponse?.trips ?? []).map(mapTripToPlaybackSession),
+    () => (tripsResponse?.trips ?? []).map(mapTripToPlaybackSession).reverse(),
     [tripsResponse],
   );
 
-  const selectedSession: PlaybackSession | null = useMemo(
-    () =>
-      sessions.find((session) => session.id === selectedSessionId) ??
-      sessions[0] ??
-      null,
-    [sessions, selectedSessionId],
+  useEffect(() => {
+    setSelectedSessionIds((prev) => {
+      const validPrev = prev.filter((id) => sessions.some((s) => s.id === id));
+      if (validPrev.length > 0) return validPrev;
+      return sessions[0] ? [sessions[0].id] : [];
+    });
+    setProgressIndex(0);
+    setIsPlaying(false);
+  }, [sessions]);
+
+  const selectedSessions = useMemo(
+    () => sessions.filter((s) => selectedSessionIds.includes(s.id)),
+    [sessions, selectedSessionIds],
   );
 
-  const { data: positionsResponse, isLoading: isPositionsLoading } =
-    usePositionsQuery(
-      activeDevice?.id,
-      selectedSession?.startAt ?? '',
-      selectedSession?.endAt ?? '',
-      1000,
-    );
+  const sessionColors = useMemo(() => {
+    const map: Record<string, string> = {};
+    selectedSessions.forEach((s, idx) => {
+      map[s.id] = PLAYBACK_TRACK_COLORS[idx % PLAYBACK_TRACK_COLORS.length];
+    });
+    return map;
+  }, [selectedSessions]);
 
-  const activePoints = useMemo(() => {
-    if (!selectedSession) return [];
-    const detailedPoints = positionsResponse?.items
-      ? mapPositionsToPlaybackPoints(positionsResponse.items)
-      : [];
-    return detailedPoints.length >= 2 ? detailedPoints : selectedSession.points;
-  }, [positionsResponse, selectedSession]);
+  const batchRanges = useMemo(
+    () =>
+      selectedSessions.slice(0, 15).map((s) => ({
+        id: s.id,
+        from: s.startAt,
+        to: s.endAt,
+      })),
+    [selectedSessions],
+  );
+
+  const { data: batchResponse, isLoading: isPositionsLoading } =
+    usePositionsBatchQuery(activeDevice?.id, batchRanges, 1000);
+
+  const selectedTracks = useMemo(() => {
+    const byId = new globalThis.Map(
+      (batchResponse?.tracks ?? []).map((t) => [t.id, t.items]),
+    );
+    return selectedSessions.map((session, idx) => {
+      const rawItems = byId.get(session.id);
+      const detailed = rawItems ? mapPositionsToPlaybackPoints(rawItems) : [];
+      const points = detailed.length >= 2 ? detailed : session.points;
+      return {
+        session,
+        color: PLAYBACK_TRACK_COLORS[idx % PLAYBACK_TRACK_COLORS.length],
+        points,
+      };
+    });
+  }, [batchResponse, selectedSessions]);
+
+  const activePoints = useMemo<PlaybackPoint[]>(() => {
+    if (selectedTracks.length === 0) return [];
+    if (selectedTracks.length === 1) return selectedTracks[0].points;
+    // Combine chronologically by session order
+    return selectedTracks.flatMap((t) => t.points);
+  }, [selectedTracks]);
 
   const firstPointLng = activePoints[0]?.lng;
   const firstPointLat = activePoints[0]?.lat;
 
   useEffect(() => {
-    if (firstPointLng !== undefined && firstPointLat !== undefined) {
-      mapRef.current?.flyTo({
+    if (activePoints.length === 0 || !mapRef.current) return;
+    if (activePoints.length === 1 && firstPointLng !== undefined && firstPointLat !== undefined) {
+      mapRef.current.flyTo({
         center: [firstPointLng, firstPointLat],
         zoom: 14.3,
         duration: 600,
       });
+      return;
     }
-  }, [selectedSession?.id, firstPointLng, firstPointLat]);
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    for (const pt of activePoints) {
+      if (pt.lng < minLng) minLng = pt.lng;
+      if (pt.lng > maxLng) maxLng = pt.lng;
+      if (pt.lat < minLat) minLat = pt.lat;
+      if (pt.lat > maxLat) maxLat = pt.lat;
+    }
+    if (Number.isFinite(minLng) && Number.isFinite(minLat)) {
+      if (Math.abs(maxLng - minLng) < 0.0005 && Math.abs(maxLat - minLat) < 0.0005) {
+        mapRef.current.flyTo({
+          center: [minLng, minLat],
+          zoom: 14.3,
+          duration: 600,
+        });
+      } else {
+        mapRef.current.fitBounds(
+          [
+            [minLng, minLat],
+            [maxLng, maxLat],
+          ],
+          { padding: 70, duration: 600 },
+        );
+      }
+    }
+  }, [selectedSessionIds, firstPointLng, firstPointLat, activePoints.length]);
 
   const maxPointIndex = Math.max(activePoints.length - 1, 1);
 
@@ -137,15 +231,31 @@ export function PlaybackView() {
     return () => clearInterval(playbackTimer);
   }, [isPlaying, speedMultiplier, activePoints.length]);
 
-  const handleSelectSession = (session: PlaybackSession) => {
-    setSelectedSessionId(session.id);
+  const handleToggleSession = (session: PlaybackSession) => {
+    setSelectedSessionIds((prev) =>
+      prev.includes(session.id)
+        ? prev.filter((id) => id !== session.id)
+        : [...prev, session.id].slice(0, 15),
+    );
+    setProgressIndex(0);
+    setIsPlaying(false);
+  };
+
+  const handleSelectAll = () => {
+    setSelectedSessionIds(sessions.slice(0, 15).map((s) => s.id));
+    setProgressIndex(0);
+    setIsPlaying(false);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedSessionIds([]);
     setProgressIndex(0);
     setIsPlaying(false);
   };
 
   const handleSelectDevice = (deviceId: number) => {
     setActiveDeviceId(deviceId);
-    setSelectedSessionId('');
+    setSelectedSessionIds([]);
     setProgressIndex(0);
     setIsPlaying(false);
   };
@@ -155,24 +265,47 @@ export function PlaybackView() {
     [activePoints, progressIndex],
   );
 
-  const routeSegmentsGeoJson = useMemo(
-    () => buildSpeedSegmentedGeoJson(activePoints),
-    [activePoints],
+  const routeSegmentsGeoJson = useMemo(() => {
+    if (selectedTracks.length === 1) {
+      return buildSpeedSegmentedGeoJson(selectedTracks[0].points);
+    }
+    return buildMultiTrackGeoJson(
+      selectedTracks.map((t) => ({
+        id: t.session.id,
+        color: t.color,
+        points: t.points,
+      })),
+    );
+  }, [selectedTracks]);
+
+  const totals = useMemo(
+    () =>
+      selectedSessions.reduce(
+        (acc, s) => ({
+          distanceKm: acc.distanceKm + s.distanceKm,
+          fuelConsumedL: acc.fuelConsumedL + s.fuelConsumedL,
+        }),
+        { distanceKm: 0, fuelConsumedL: 0 },
+      ),
+    [selectedSessions],
   );
+
+  const primarySession = selectedSessions[0] ?? null;
+  const lastSession = selectedSessions[selectedSessions.length - 1] ?? null;
 
   const currentDisplayTime = useMemo(
     () =>
       computePlaybackDisplayTime(
-        selectedSession,
+        primarySession,
         progressIndex,
         maxPointIndex,
         currentCursor.time,
       ),
-    [selectedSession, progressIndex, maxPointIndex, currentCursor.time],
+    [primarySession, progressIndex, maxPointIndex, currentCursor.time],
   );
 
-  const endDisplayTime = selectedSession
-    ? formatShortTime(selectedSession.endAt, false)
+  const endDisplayTime = lastSession
+    ? formatShortTime(lastSession.endAt, false)
     : '--:--';
 
   return (
@@ -216,6 +349,25 @@ export function PlaybackView() {
           />
         </Source>
 
+        {selectedTracks.map((track) => {
+          const startPt = track.points[0];
+          if (!startPt) return null;
+          return (
+            <Marker
+              key={`start-${track.session.id}`}
+              longitude={startPt.lng}
+              latitude={startPt.lat}
+              anchor="center"
+            >
+              <span
+                className="block h-3 w-3 rounded-full border-2 border-[#090b0f] shadow"
+                style={{ backgroundColor: track.color }}
+                title={`${track.session.label} start`}
+              />
+            </Marker>
+          );
+        })}
+
         {activePoints
           .filter((point) => point.isStop)
           .map((stopPoint, stopIndex) => (
@@ -257,10 +409,18 @@ export function PlaybackView() {
             <span>{activeDevice?.name ?? 'No vehicle selected'}</span>
             <span className="text-zinc-500">&bull;</span>
             <span className="text-cyan-300">{currentCursor.speedKmh} km/h</span>
+            {selectedSessions.length > 1 && (
+              <>
+                <span className="text-zinc-500">&bull;</span>
+                <span className="text-emerald-300">
+                  {selectedSessions.length} tracks
+                </span>
+              </>
+            )}
           </div>
           <div className="text-zinc-400">
-            {(selectedSession?.distanceKm ?? 0).toFixed(1)} km &bull;{' '}
-            {(selectedSession?.fuelConsumedL ?? 0).toFixed(1)} L fuel
+            {totals.distanceKm.toFixed(1)} km &bull;{' '}
+            {totals.fuelConsumedL.toFixed(1)} L fuel
           </div>
         </div>
       </div>
@@ -269,13 +429,22 @@ export function PlaybackView() {
         isOpen={isListOpen}
         isLoading={isTripsLoading}
         sessions={sessions}
-        selectedSessionId={selectedSession?.id}
+        selectedSessionIds={selectedSessionIds}
+        sessionColors={sessionColors}
         devices={devices}
         activeDeviceId={activeDevice?.id}
+        rangePreset={rangePreset}
+        customFromDate={customFromDate}
+        customToDate={customToDate}
+        onSelectRangePreset={setRangePreset}
+        onChangeCustomFromDate={setCustomFromDate}
+        onChangeCustomToDate={setCustomToDate}
         onOpen={() => setIsListOpen(true)}
         onClose={() => setIsListOpen(false)}
         onSelectDevice={handleSelectDevice}
-        onSelectSession={handleSelectSession}
+        onToggleSession={handleToggleSession}
+        onSelectAll={handleSelectAll}
+        onClearSelection={handleClearSelection}
       />
 
       <PlaybackTimelineBar

@@ -1,9 +1,21 @@
-import { Controller, Get, Param, ParseIntPipe, Query, Res } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { Can } from '@nestjs/authorization';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { summaryToCsv } from './domain/summary-csv.js';
+import { GetPositionsBatchUseCase } from './use-cases/get-positions-batch.use-case.js';
 import { GetPositionsUseCase } from './use-cases/get-positions.use-case.js';
 import { GetStopsUseCase } from './use-cases/get-stops.use-case.js';
 import { GetSummaryUseCase } from './use-cases/get-summary.use-case.js';
@@ -19,11 +31,27 @@ const rangeQuerySchema = z.object({
   to: dateStringSchema.optional(),
 });
 
+const positionsBatchSchema = z.object({
+  ranges: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(128).optional(),
+        from: dateStringSchema,
+        to: dateStringSchema,
+      }),
+    )
+    .min(1)
+    .max(15),
+  limitPerRange: z.coerce.number().int().min(1).max(2000).default(1000),
+});
+
 function resolveRange(from?: string, to?: string): { start: Date; end: Date } {
-  return {
-    start: from ? new Date(from) : new Date(Date.now() - 24 * 3600 * 1000),
-    end: to ? new Date(to) : new Date(),
-  };
+  const start = from ? new Date(from) : new Date(Date.now() - 24 * 3600 * 1000);
+  const end = to ? new Date(to) : new Date();
+  if (start.getTime() > end.getTime()) {
+    throw new BadRequestException('Invalid date range: "from" must be before or equal to "to"');
+  }
+  return { start, end };
 }
 
 @ApiTags('reports')
@@ -32,6 +60,7 @@ function resolveRange(from?: string, to?: string): { start: Date; end: Date } {
 export class ReportsController {
   constructor(
     private readonly getPositions: GetPositionsUseCase,
+    private readonly getPositionsBatch: GetPositionsBatchUseCase,
     private readonly getTrips: GetTripsUseCase,
     private readonly getStops: GetStopsUseCase,
     private readonly getSummary: GetSummaryUseCase,
@@ -53,6 +82,25 @@ export class ReportsController {
   ) {
     const { start, end } = resolveRange(from, to);
     return this.getPositions.execute(id, start, end, limit ?? 500, after);
+  }
+
+  @Post('positions/batch')
+  @HttpCode(200)
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Fetch sanitized playback positions for multiple time ranges' })
+  positionsBatch(
+    @Param('id', ParseIntPipe) id: number,
+    @Body({ schema: positionsBatchSchema })
+    body: {
+      ranges: Array<{ id?: string; from: string; to: string }>;
+      limitPerRange: number;
+    },
+  ) {
+    const parsedRanges = body.ranges.map((r, idx) => {
+      const { start, end } = resolveRange(r.from, r.to);
+      return { id: r.id ?? String(idx), from: start, to: end };
+    });
+    return this.getPositionsBatch.execute(id, parsedRanges, body.limitPerRange);
   }
 
   @Get('trips')
