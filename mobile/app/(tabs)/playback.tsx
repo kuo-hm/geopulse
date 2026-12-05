@@ -51,6 +51,15 @@ function shiftDateString(dateStr: string, deltaDays: number): string {
   return formatDateInput(parsed);
 }
 
+function formatDuration(totalMin: number): string {
+  const rounded = Math.round(totalMin);
+  if (rounded < 1) return '<1m';
+  const hrs = Math.floor(rounded / 60);
+  const mins = rounded % 60;
+  if (hrs === 0) return `${mins}m`;
+  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+}
+
 async function fetchAllPositions(
   deviceId: number,
   from: string,
@@ -360,21 +369,31 @@ export default function PlaybackScreen() {
     return list;
   }, [currentPoint, deviceName, polylines, stopMarkers]);
 
-  const selectedTotals = useMemo(
-    () =>
-      selectedTripIndices.reduce(
-        (acc, idx) => {
-          const t = trips[idx];
-          if (!t) return acc;
-          return {
-            distanceKm: acc.distanceKm + t.distanceKm,
-            fuelL: acc.fuelL + t.estimatedFuelL,
-          };
-        },
-        { distanceKm: 0, fuelL: 0 },
-      ),
-    [selectedTripIndices, trips],
-  );
+  const selectedTotals = useMemo(() => {
+    const selectedTrips = selectedTripIndices
+      .map((idx) => trips[idx])
+      .filter((t): t is ApiTripSegment => Boolean(t));
+    if (selectedTrips.length === 0) {
+      return { distanceKm: 0, durationMin: 0, fuelL: 0, avgSpeedKmh: 0, maxSpeedKmh: 0 };
+    }
+    let distanceKm = 0;
+    let durationMin = 0;
+    let fuelL = 0;
+    let weightedSpeed = 0;
+    let maxSpeedKmh = 0;
+    for (const t of selectedTrips) {
+      distanceKm += t.distanceKm;
+      durationMin += t.durationMin;
+      fuelL += t.estimatedFuelL;
+      weightedSpeed += t.avgSpeedKmh * Math.max(t.durationMin, 0);
+      if (t.maxSpeedKmh > maxSpeedKmh) maxSpeedKmh = t.maxSpeedKmh;
+    }
+    const avgSpeedKmh =
+      durationMin > 0
+        ? weightedSpeed / durationMin
+        : selectedTrips.reduce((acc, t) => acc + t.avgSpeedKmh, 0) / selectedTrips.length;
+    return { distanceKm, durationMin, fuelL, avgSpeedKmh, maxSpeedKmh };
+  }, [selectedTripIndices, trips]);
 
   const mapLat = currentPoint?.lat ?? polylines[0]?.coordinates[0]?.latitude ?? fallbackLat;
   const mapLng = currentPoint?.lon ?? polylines[0]?.coordinates[0]?.longitude ?? fallbackLng;
@@ -512,8 +531,8 @@ export default function PlaybackScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.sectionLabel}>
               TRAJECTS ({trips.length})
-              {selectedTripIndices.length > 1
-                ? ` · ${selectedTripIndices.length} ON MAP (${selectedTotals.distanceKm.toFixed(1)} km)`
+              {selectedTripIndices.length > 0 && !allWindowMode
+                ? ` · ${selectedTripIndices.length} SELECTED`
                 : ''}
             </Text>
           </View>
@@ -540,6 +559,19 @@ export default function PlaybackScreen() {
             ) : null}
           </View>
         </View>
+
+        {selectedTripIndices.length > 0 && !allWindowMode ? (
+          <View style={styles.summaryBar}>
+            <Text style={[styles.summaryMain, TABULAR_NUMS]}>
+              {selectedTotals.distanceKm.toFixed(1)} km · {formatDuration(selectedTotals.durationMin)} ·{' '}
+              {selectedTotals.fuelL.toFixed(1)}L
+            </Text>
+            <Text style={[styles.summarySub, TABULAR_NUMS]}>
+              Avg {Math.round(selectedTotals.avgSpeedKmh)} km/h · Max{' '}
+              {Math.round(selectedTotals.maxSpeedKmh)} km/h
+            </Text>
+          </View>
+        ) : null}
 
         {trips.length === 0 && !loading ? (
           <Text style={styles.emptyText}>
@@ -833,6 +865,27 @@ const styles = StyleSheet.create({
   },
   allChipActive: { borderColor: COLORS.cyan, backgroundColor: COLORS.cyanDim },
   allChipText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '600' },
+  summaryBar: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.cyanBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+    gap: 2,
+  },
+  summaryMain: {
+    color: COLORS.cyanBright,
+    fontSize: 13,
+    fontWeight: '800',
+    fontFamily: MONO_FONT,
+  },
+  summarySub: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontFamily: MONO_FONT,
+  },
   emptyText: { color: COLORS.textMuted, fontSize: 13 },
   tripCard: {
     backgroundColor: COLORS.surface,

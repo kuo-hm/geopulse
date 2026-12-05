@@ -5,12 +5,14 @@ import {
   Check,
   Clock,
   Fuel,
+  Gauge,
   ListFilter,
   Route,
   X,
 } from 'lucide-react';
 import type { PlaybackSession, VehicleTelemetry } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils/format';
+import { formatDurationMinutes } from '../playback-utils';
 
 export type PlaybackRangePreset = '24h' | '7d' | '30d' | 'custom';
 
@@ -269,15 +271,27 @@ export function PlaybackSessionList({
                   </div>
                 </div>
 
-                <div className="font-mono-tabular mt-2.5 flex items-center gap-3 border-t border-zinc-800/70 pt-2 text-[11px]">
-                  <span className="inline-flex items-center gap-1 text-emerald-300">
-                    <Route className="h-3 w-3" />
-                    {session.distanceKm.toFixed(1)} km
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-amber-300">
-                    <Fuel className="h-3 w-3" />
-                    {session.fuelConsumedL.toFixed(1)} L consumed
-                  </span>
+                <div className="font-mono-tabular mt-2.5 space-y-1 border-t border-zinc-800/70 pt-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="inline-flex items-center gap-1 text-emerald-300">
+                      <Route className="h-3 w-3" />
+                      {session.distanceKm.toFixed(1)} km
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-zinc-300">
+                      <Clock className="h-3 w-3 text-zinc-400" />
+                      {formatDurationMinutes(session.durationMin)}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-300">
+                      <Fuel className="h-3 w-3" />
+                      {session.fuelConsumedL.toFixed(1)} L
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-zinc-400">
+                    <Gauge className="h-3 w-3 text-cyan-400" />
+                    <span>Avg {Math.round(session.avgSpeedKmh)} km/h</span>
+                    <span className="text-zinc-600">&bull;</span>
+                    <span>Max {Math.round(session.maxSpeedKmh)} km/h</span>
+                  </div>
                 </div>
               </button>
             );

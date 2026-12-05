@@ -32,6 +32,15 @@ export function mapPositionsToPlaybackPoints(
   }));
 }
 
+export function formatDurationMinutes(totalMin: number): string {
+  const rounded = Math.round(totalMin);
+  if (rounded < 1) return '<1m';
+  const hrs = Math.floor(rounded / 60);
+  const mins = rounded % 60;
+  if (hrs === 0) return `${mins}m`;
+  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+}
+
 export function mapTripToPlaybackSession(
   trip: ApiTripSegment,
   tripIndex: number,
@@ -41,7 +50,10 @@ export function mapTripToPlaybackSession(
     label: `Trip #${tripIndex + 1}`,
     startAt: trip.startTime,
     endAt: trip.endTime,
+    durationMin: trip.durationMin,
     distanceKm: trip.distanceKm,
+    avgSpeedKmh: trip.avgSpeedKmh,
+    maxSpeedKmh: trip.maxSpeedKmh,
     fuelConsumedL: trip.estimatedFuelL,
     points: [
       {

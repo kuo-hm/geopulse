@@ -351,7 +351,10 @@ export interface PlaybackSession {
   label: string;
   startAt: string;
   endAt: string;
+  durationMin: number;
   distanceKm: number;
+  avgSpeedKmh: number;
+  maxSpeedKmh: number;
   fuelConsumedL: number;
   points: PlaybackPoint[];
 }

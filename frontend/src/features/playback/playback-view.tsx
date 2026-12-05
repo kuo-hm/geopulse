@@ -28,6 +28,7 @@ import {
   buildMultiTrackGeoJson,
   buildSpeedSegmentedGeoJson,
   computePlaybackDisplayTime,
+  formatDurationMinutes,
   interpolatePlaybackCursor,
   mapPositionsToPlaybackPoints,
   mapTripToPlaybackSession,
@@ -278,17 +279,44 @@ export function PlaybackView() {
     );
   }, [selectedTracks]);
 
-  const totals = useMemo(
-    () =>
-      selectedSessions.reduce(
-        (acc, s) => ({
-          distanceKm: acc.distanceKm + s.distanceKm,
-          fuelConsumedL: acc.fuelConsumedL + s.fuelConsumedL,
-        }),
-        { distanceKm: 0, fuelConsumedL: 0 },
-      ),
-    [selectedSessions],
-  );
+  const totals = useMemo(() => {
+    if (selectedSessions.length === 0) {
+      return {
+        distanceKm: 0,
+        fuelConsumedL: 0,
+        durationMin: 0,
+        avgSpeedKmh: 0,
+        maxSpeedKmh: 0,
+      };
+    }
+    let distanceKm = 0;
+    let fuelConsumedL = 0;
+    let durationMin = 0;
+    let weightedSpeed = 0;
+    let maxSpeedKmh = 0;
+
+    for (const s of selectedSessions) {
+      distanceKm += s.distanceKm;
+      fuelConsumedL += s.fuelConsumedL;
+      durationMin += s.durationMin;
+      weightedSpeed += s.avgSpeedKmh * Math.max(s.durationMin, 0);
+      if (s.maxSpeedKmh > maxSpeedKmh) maxSpeedKmh = s.maxSpeedKmh;
+    }
+
+    const avgSpeedKmh =
+      durationMin > 0
+        ? weightedSpeed / durationMin
+        : selectedSessions.reduce((acc, s) => acc + s.avgSpeedKmh, 0) /
+          selectedSessions.length;
+
+    return {
+      distanceKm,
+      fuelConsumedL,
+      durationMin,
+      avgSpeedKmh,
+      maxSpeedKmh,
+    };
+  }, [selectedSessions]);
 
   const primarySession = selectedSessions[0] ?? null;
   const lastSession = selectedSessions[selectedSessions.length - 1] ?? null;
@@ -420,7 +448,12 @@ export function PlaybackView() {
           </div>
           <div className="text-zinc-400">
             {totals.distanceKm.toFixed(1)} km &bull;{' '}
+            {formatDurationMinutes(totals.durationMin)} &bull;{' '}
             {totals.fuelConsumedL.toFixed(1)} L fuel
+          </div>
+          <div className="text-zinc-400">
+            Avg {Math.round(totals.avgSpeedKmh)} km/h &bull; Max{' '}
+            {Math.round(totals.maxSpeedKmh)} km/h
           </div>
         </div>
       </div>
