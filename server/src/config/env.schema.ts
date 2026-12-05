@@ -20,6 +20,9 @@ export const envSchema = z.object({
   THROTTLE_LIMIT: z.coerce.number().int().positive().default(120),
   OBSERVE_APP_KEY: z.string().optional().default(''),
   OBSERVE_APP_SECRET: z.string().optional().default(''),
+  KNOCK_SECRET_API_KEY: z.string().optional().default(''),
+  KNOCK_EXPO_CHANNEL_ID: z.string().optional().default(''),
+  KNOCK_ALERT_WORKFLOW_KEY: z.string().optional().default('vehicle-alert'),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

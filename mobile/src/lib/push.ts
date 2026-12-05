@@ -2,8 +2,9 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import { api } from './api';
 import { COLORS } from '../theme/tokens';
+import { api } from './api';
+import { getStoredPushToken, setStoredPushToken } from './auth-storage';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -14,6 +15,25 @@ Notifications.setNotificationHandler({
     shouldShowList: true,
   }),
 });
+
+export interface PushNotificationTapPayload {
+  alertId?: number;
+  deviceId?: number;
+  type?: string;
+  severity?: string;
+}
+
+function parseTapPayload(data: Record<string, unknown> | undefined): PushNotificationTapPayload {
+  if (!data) return {};
+  const rawDeviceId = Number(data.deviceId);
+  const rawAlertId = Number(data.alertId);
+  return {
+    deviceId: Number.isFinite(rawDeviceId) && rawDeviceId > 0 ? rawDeviceId : undefined,
+    alertId: Number.isFinite(rawAlertId) && rawAlertId > 0 ? rawAlertId : undefined,
+    type: typeof data.type === 'string' ? data.type : undefined,
+    severity: typeof data.severity === 'string' ? data.severity : undefined,
+  };
+}
 
 export async function configureNotificationChannels(): Promise<void> {
   if (Platform.OS !== 'android') return;
@@ -68,6 +88,41 @@ export async function registerExpoPushToken(): Promise<{
     Platform.OS === 'ios' ? 'ios' : 'android',
     token,
   );
+  await setStoredPushToken(token);
 
   return { token, status: 'Registered' };
+}
+
+export async function unregisterExpoPushToken(): Promise<void> {
+  const token = await getStoredPushToken();
+  if (!token) return;
+  try {
+    await api.removePushTokenByValue(token);
+  } catch {
+    // best-effort cleanup on logout
+  } finally {
+    await setStoredPushToken(null);
+  }
+}
+
+export function subscribePushNotificationTaps(
+  onTap: (payload: PushNotificationTapPayload) => void,
+): () => void {
+  const handleResponse = (response: Notifications.NotificationResponse | null) => {
+    if (!response) return;
+    const data = response.notification.request.content.data as
+      | Record<string, unknown>
+      | undefined;
+    onTap(parseTapPayload(data));
+  };
+
+  void Notifications.getLastNotificationResponseAsync()
+    .then(handleResponse)
+    .catch(() => undefined);
+
+  const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+    handleResponse(response);
+  });
+
+  return () => sub.remove();
 }

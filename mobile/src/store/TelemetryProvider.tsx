@@ -31,7 +31,7 @@ import {
   setStoredActiveDeviceId,
   type StoredUser,
 } from '../lib/auth-storage';
-import { registerExpoPushToken } from '../lib/push';
+import { registerExpoPushToken, unregisterExpoPushToken } from '../lib/push';
 import {
   connectTelemetrySocket,
   disconnectTelemetrySocket,
@@ -444,6 +444,7 @@ export function TelemetryProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     try {
+      await unregisterExpoPushToken().catch(() => undefined);
       const refresh = await getRefreshToken();
       if (refresh) {
         await api.logout(refresh).catch(() => undefined);

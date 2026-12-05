@@ -721,6 +721,24 @@ class MobileApiClient {
     return this.request<void>(`/notifications/push-tokens/${id}`, { method: 'DELETE' });
   }
 
+  removePushTokenByValue(token: string) {
+    return this.request<void>('/notifications/push-tokens/by-token', {
+      method: 'DELETE',
+      body: JSON.stringify({ token }),
+    });
+  }
+
+  sendTestPush() {
+    return this.request<{
+      ok: boolean;
+      provider: 'knock' | 'disabled';
+      workflowRunId?: string;
+      reason?: string;
+    }>('/notifications/push-tokens/test', {
+      method: 'POST',
+    });
+  }
+
   getMaintenance(deviceId: number) {
     return this.request<ApiMaintenanceSummary>(`/devices/${deviceId}/maintenance`);
   }

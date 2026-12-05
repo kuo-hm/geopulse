@@ -6,10 +6,13 @@ import type { User } from '../../db/schema.js';
 import {
   type RegisterPushTokenInput,
   registerPushTokenSchema,
+  type RemovePushTokenByValueInput,
+  removePushTokenByValueSchema,
 } from './notifications.schemas.js';
 import { ListPushTokensUseCase } from './use-cases/list-push-tokens.use-case.js';
 import { RegisterPushTokenUseCase } from './use-cases/register-push-token.use-case.js';
 import { RemovePushTokenUseCase } from './use-cases/remove-push-token.use-case.js';
+import { SendTestPushUseCase } from './use-cases/send-test-push.use-case.js';
 
 @ApiTags('notifications')
 @ApiBearerAuth()
@@ -19,6 +22,7 @@ export class NotificationsController {
     private readonly registerPushToken: RegisterPushTokenUseCase,
     private readonly listPushTokens: ListPushTokensUseCase,
     private readonly removePushToken: RemovePushTokenUseCase,
+    private readonly sendTestPush: SendTestPushUseCase,
   ) {}
 
   @Post()
@@ -31,11 +35,29 @@ export class NotificationsController {
     return this.registerPushToken.execute(user.id, body);
   }
 
+  @Post('test')
+  @Can.Anyone()
+  @ApiOperation({ summary: 'Send a test push notification via Knock to the current user' })
+  testPush(@CurrentUser() user: User) {
+    return this.sendTestPush.execute(user);
+  }
+
   @Get()
   @Can.Anyone()
   @ApiOperation({ summary: 'List registered push tokens for current user' })
   list(@CurrentUser() user: User) {
     return this.listPushTokens.execute(user.id);
+  }
+
+  @Delete('by-token')
+  @Can.Anyone()
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Remove a push token by token value (e.g. on mobile logout)' })
+  removeByToken(
+    @CurrentUser() user: User,
+    @Body({ schema: removePushTokenByValueSchema }) body: RemovePushTokenByValueInput,
+  ) {
+    return this.removePushToken.executeByToken(user.id, body.token);
   }
 
   @Delete(':id')

@@ -8,6 +8,7 @@ const KEYS = {
   BIOMETRIC_CMD_GUARD: 'geopulse_biometric_cmd_guard',
   ACTIVE_DEVICE_ID: 'geopulse_active_device_id',
   API_URL_OVERRIDE: 'geopulse_api_url_override',
+  PUSH_TOKEN: 'geopulse_push_token',
 } as const;
 
 export interface StoredUser {
@@ -98,5 +99,17 @@ export async function setApiUrlOverride(url: string | null): Promise<void> {
     await SecureStore.deleteItemAsync(KEYS.API_URL_OVERRIDE);
   } else {
     await SecureStore.setItemAsync(KEYS.API_URL_OVERRIDE, url.trim().replace(/\/+$/, ''));
+  }
+}
+
+export async function getStoredPushToken(): Promise<string | null> {
+  return SecureStore.getItemAsync(KEYS.PUSH_TOKEN);
+}
+
+export async function setStoredPushToken(token: string | null): Promise<void> {
+  if (!token) {
+    await SecureStore.deleteItemAsync(KEYS.PUSH_TOKEN);
+  } else {
+    await SecureStore.setItemAsync(KEYS.PUSH_TOKEN, token);
   }
 }

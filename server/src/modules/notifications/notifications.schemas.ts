@@ -6,4 +6,9 @@ export const registerPushTokenSchema = z.object({
   token: z.string().min(10).max(512),
 });
 
+export const removePushTokenByValueSchema = z.object({
+  token: z.string().min(10).max(512),
+});
+
 export type RegisterPushTokenInput = z.infer<typeof registerPushTokenSchema>;
+export type RemovePushTokenByValueInput = z.infer<typeof removePushTokenByValueSchema>;

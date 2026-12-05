@@ -8,6 +8,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { OpeningSplashAnimation } from '../src/components/OpeningSplashAnimation';
 import { api } from '../src/lib/api';
+import { subscribePushNotificationTaps } from '../src/lib/push';
 import { TelemetryProvider, useTelemetry } from '../src/store/TelemetryProvider';
 import { COLORS } from '../src/theme/tokens';
 import '../src/widgets/background-sync';
@@ -91,6 +92,23 @@ function RootNavigator() {
     void Linking.getInitialURL().then(handleUrl);
     const sub = Linking.addEventListener('url', (event) => handleUrl(event.url));
     return () => sub.remove();
+  }, [authenticated, biometricLocked, router, setActiveDeviceId]);
+
+  // Handle Knock / Expo push notification taps
+  useEffect(() => {
+    if (!authenticated || biometricLocked) return;
+    return subscribePushNotificationTaps((payload) => {
+      if (payload.deviceId) {
+        setActiveDeviceId(payload.deviceId);
+      }
+      if (payload.type === 'maintenance_due' || payload.type === 'maintenance_overdue') {
+        router.push('/(tabs)/maintenance');
+        return;
+      }
+      if (payload.deviceId) {
+        router.push('/(tabs)');
+      }
+    });
   }, [authenticated, biometricLocked, router, setActiveDeviceId]);
 
   // Auth & Biometric gate routing

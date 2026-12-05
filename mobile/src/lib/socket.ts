@@ -126,7 +126,8 @@ export async function connectTelemetrySocket(
         .then((fresh) => cb({ token: fresh ?? token }))
         .catch(() => cb({ token }));
     },
-    transports: ['websocket', 'polling'],
+    transports: ['polling', 'websocket'],
+    tryAllTransports: true,
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1500,
@@ -157,7 +158,10 @@ export async function connectTelemetrySocket(
     }
   });
 
-  socket.on('connect_error', () => {
+  socket.on('connect_error', (err) => {
+    if (__DEV__) {
+      console.warn('[WS] connect_error:', err?.message ?? err);
+    }
     handlers.onConnectChange(false);
   });
 

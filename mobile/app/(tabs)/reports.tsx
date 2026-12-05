@@ -131,7 +131,22 @@ export default function ReportsAndSettingsScreen() {
   const handleTestPush = async () => {
     try {
       const res = await registerExpoPushToken();
-      Alert.alert('Push Notifications', `${res.status}${res.token ? `\n${res.token}` : ''}`);
+      if (!res.token) {
+        Alert.alert('Push Notifications', res.status);
+        return;
+      }
+      const testRes = await api.sendTestPush();
+      if (testRes.ok) {
+        Alert.alert(
+          'Push Notifications',
+          `Test push dispatched via Knock.\nToken: ${res.token}`,
+        );
+      } else {
+        Alert.alert(
+          'Push Registered',
+          `${testRes.reason ?? 'Knock test push unavailable'}\nToken: ${res.token}`,
+        );
+      }
     } catch (err) {
       Alert.alert('Push Error', err instanceof Error ? err.message : 'Unable to register');
     }

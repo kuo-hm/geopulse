@@ -5,6 +5,9 @@
 **/.env
 **/.env.*
 !**/.env.example
+**/*.jks
+**/*.keystore
+!mobile/android/app/debug.keystore
 
 # Dependencies
 **/node_modules/

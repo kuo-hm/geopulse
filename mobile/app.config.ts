@@ -1,6 +1,8 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 import { withAndroidManifest } from 'expo/config-plugins';
 
+const resolvedGoogleServicesFile = process.env.GOOGLE_SERVICES_JSON?.trim() || undefined;
+
 const withCleartextHttp = (config: ExpoConfig): ExpoConfig =>
   withAndroidManifest(config, (cfg) => {
     const app = cfg.modResults.manifest.application?.[0];
@@ -33,6 +35,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
   },
   android: {
     package: 'com.geopulse.mobile',
+    ...(resolvedGoogleServicesFile ? { googleServicesFile: resolvedGoogleServicesFile } : {}),
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#09090b',
