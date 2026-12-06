@@ -29,11 +29,7 @@ export function FuelManagerModal({ device, onClose }: FuelManagerModalProps) {
 
   const [eventMode, setEventMode] = useState<FuelEventType>('add_liters');
   const [litersInput, setLitersInput] = useState('5');
-  const [pricePerLiterInput, setPricePerLiterInput] = useState(
-    String(
-      device.fuelPricePerLiter ?? DEFAULT_VEHICLE_DEFAULTS.fuelPricePerLiter,
-    ),
-  );
+  const [totalCostInput, setTotalCostInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
 
   const [fuelProfile, setFuelProfile] = useState<FuelProfileKey>(
@@ -103,15 +99,18 @@ export function FuelManagerModal({ device, onClose }: FuelManagerModalProps) {
       return;
     }
 
-    const parsedPrice = Number(pricePerLiterInput);
+    const parsedTotalCost = Number(totalCostInput);
     try {
       const result = await logFuelMutation.mutateAsync({
         deviceId: device.id,
         payload: {
           mode: eventMode,
           ...(eventMode !== 'full_tank' ? { liters: parsedLiters } : {}),
-          ...(Number.isFinite(parsedPrice) && parsedPrice > 0
-            ? { pricePerLiter: parsedPrice }
+          ...(Number.isFinite(parsedTotalCost) && parsedTotalCost > 0
+            ? { totalCost: parsedTotalCost }
+            : {}),
+          ...(Math.abs(device.lat) > 0.001 || Math.abs(device.lng) > 0.001
+            ? { lat: device.lat, lon: device.lng }
             : {}),
           ...(noteInput.trim() ? { note: noteInput.trim() } : {}),
         },
@@ -125,9 +124,11 @@ export function FuelManagerModal({ device, onClose }: FuelManagerModalProps) {
           result.device.fuelPct != null
             ? Math.round(result.device.fuelPct)
             : fuelPercentage,
-        fuelPricePerLiter: result.device.fuelPricePerLiter ?? parsedPrice,
+        fuelPricePerLiter:
+          result.device.fuelPricePerLiter ?? device.fuelPricePerLiter ?? 1.5,
         lowFuelAlertState: result.device.lowFuelAlertState ?? 'ok',
       });
+      setTotalCostInput('');
       setNoteInput('');
       setFeedbackBanner({
         kind: 'success',
@@ -190,7 +191,6 @@ export function FuelManagerModal({ device, onClose }: FuelManagerModalProps) {
     const parsedConsumption = Number(consumptionInput);
     const parsedThreshold = Number(lowThresholdInput);
     const parsedRiderCargo = Number(riderCargoKgInput);
-    const parsedPrice = Number(pricePerLiterInput);
 
     if (
       !Number.isFinite(parsedTankCapacity) ||
@@ -218,9 +218,6 @@ export function FuelManagerModal({ device, onClose }: FuelManagerModalProps) {
           ...(Number.isFinite(parsedRiderCargo)
             ? { riderCargoKg: Math.round(parsedRiderCargo) }
             : {}),
-          ...(Number.isFinite(parsedPrice) && parsedPrice > 0
-            ? { fuelPricePerLiter: parsedPrice }
-            : {}),
         },
       });
       applyDeviceSettings(device.id, {
@@ -232,7 +229,8 @@ export function FuelManagerModal({ device, onClose }: FuelManagerModalProps) {
           updatedDevice.lowFuelThresholdPct ?? Math.round(parsedThreshold),
         riderCargoKg:
           updatedDevice.riderCargoKg ?? Math.round(parsedRiderCargo),
-        fuelPricePerLiter: updatedDevice.fuelPricePerLiter ?? parsedPrice,
+        fuelPricePerLiter:
+          updatedDevice.fuelPricePerLiter ?? device.fuelPricePerLiter ?? 1.5,
       });
       setFeedbackBanner({ kind: 'success', text: 'Fuel profile saved.' });
     } catch (error) {
@@ -353,14 +351,20 @@ export function FuelManagerModal({ device, onClose }: FuelManagerModalProps) {
             )}
             <div>
               <label className="mb-1 block text-[11px] text-zinc-400">
-                Price / Liter
+                Total Paid
+                {Number(totalCostInput) > 0 &&
+                Number(litersInput) > 0 &&
+                eventMode === 'add_liters'
+                  ? ` (${(Number(totalCostInput) / Number(litersInput)).toFixed(2)}/L)`
+                  : ''}
               </label>
               <input
                 type="number"
                 step="0.01"
-                min="0.1"
-                value={pricePerLiterInput}
-                onChange={(event) => setPricePerLiterInput(event.target.value)}
+                min="0.01"
+                placeholder="e.g. 100.00"
+                value={totalCostInput}
+                onChange={(event) => setTotalCostInput(event.target.value)}
                 className="font-mono-tabular w-full rounded-lg border border-zinc-700 bg-[#171b24] px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-500"
               />
             </div>

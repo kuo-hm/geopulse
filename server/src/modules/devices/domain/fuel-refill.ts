@@ -26,7 +26,10 @@ export function calculateFuelRefill(
 
   if (input.mode === 'full_tank') {
     nextL = capacity;
-    litersAdded = Math.max(0, Number((capacity - prevL).toFixed(2)));
+    litersAdded =
+      input.liters != null && input.liters > 0
+        ? Number(input.liters.toFixed(2))
+        : Math.max(0, Number((capacity - prevL).toFixed(2)));
   } else if (input.mode === 'add_liters') {
     if (input.liters == null || input.liters <= 0) {
       throw new BadRequestException('Provide positive liters to add');
@@ -46,9 +49,17 @@ export function calculateFuelRefill(
 
   nextL = Number(nextL.toFixed(2));
   const nextPct = Math.max(0, Math.min(100, Math.round((nextL / capacity) * 100)));
-  const pricePerLiter = input.pricePerLiter ?? device.fuelPricePerLiter;
-  const totalCost =
-    litersAdded > 0 ? Number((litersAdded * pricePerLiter).toFixed(2)) : null;
+  let pricePerLiter = input.pricePerLiter ?? device.fuelPricePerLiter;
+  let totalCost: number | null = null;
+
+  if (input.totalCost != null && input.totalCost > 0) {
+    totalCost = Number(input.totalCost.toFixed(2));
+    if (litersAdded > 0) {
+      pricePerLiter = Number((totalCost / litersAdded).toFixed(2));
+    }
+  } else if (litersAdded > 0) {
+    totalCost = Number((litersAdded * pricePerLiter).toFixed(2));
+  }
 
   const criticalThreshold = Math.min(10, Math.floor(device.lowFuelThresholdPct / 2));
   const nextAlertState: 'ok' | 'low' | 'critical' =

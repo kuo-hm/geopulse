@@ -1,12 +1,14 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Droplets,
   Fuel,
   Gauge,
   Image as ImageIcon,
+  LocateFixed,
+  MapPin,
   Plus,
   Receipt,
   Trash2,
@@ -81,12 +83,18 @@ export function FuelTrackingView() {
   const [mode, setMode] = useState<FuelEventType>('add_liters');
   const [litersInput, setLitersInput] = useState('5');
   const [percentInput, setPercentInput] = useState('50');
-  const [priceInput, setPriceInput] = useState(() =>
-    String(activeDevice?.fuelPricePerLiter ?? 1.5),
-  );
+  const [totalCostInput, setTotalCostInput] = useState('');
   const [recordedAtInput, setRecordedAtInput] = useState(() =>
     toLocalDateTimeInput(new Date()),
   );
+  const [locCoords, setLocCoords] = useState<{
+    lat: number;
+    lon: number;
+    source: 'browser' | 'bike';
+  } | null>(null);
+  const [locationName, setLocationName] = useState('');
+  const [locLoading, setLocLoading] = useState(false);
+  const locationEditedRef = useRef(false);
   const [noteInput, setNoteInput] = useState('');
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [previewLog, setPreviewLog] = useState<ApiFuelLog | null>(null);
@@ -104,19 +112,96 @@ export function FuelTrackingView() {
   const estRangeKm =
     consumption > 0 ? Math.round((currentL / consumption) * 100) : 0;
 
-  const parsedPrice = Number(priceInput);
+  const reverseGeocode = useCallback(async (lat: number, lon: number) => {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`,
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        address?: {
+          road?: string;
+          suburb?: string;
+          town?: string;
+          city?: string;
+          state?: string;
+        };
+        display_name?: string;
+      };
+      const a = data.address;
+      const parts = [a?.road, a?.suburb || a?.town || a?.city || a?.state]
+        .filter((p): p is string => Boolean(p && p.trim()))
+        .filter((p, i, arr) => arr.indexOf(p) === i);
+      const label =
+        parts.length > 0
+          ? parts.join(', ')
+          : data.display_name?.split(',').slice(0, 2).join(', ');
+      if (label && !locationEditedRef.current) {
+        setLocationName(label);
+      }
+    } catch {
+      // Optional reverse geocoding
+    }
+  }, []);
+
+  const useBikeGps = useCallback(() => {
+    if (
+      !activeDevice ||
+      (Math.abs(activeDevice.lat) <= 0.001 &&
+        Math.abs(activeDevice.lng) <= 0.001)
+    ) {
+      return;
+    }
+    setLocCoords({
+      lat: activeDevice.lat,
+      lon: activeDevice.lng,
+      source: 'bike',
+    });
+    void reverseGeocode(activeDevice.lat, activeDevice.lng);
+  }, [activeDevice, reverseGeocode]);
+
+  const useBrowserGps = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    setLocLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        if (Math.abs(latitude) > 0.001 || Math.abs(longitude) > 0.001) {
+          locationEditedRef.current = false;
+          setLocCoords({ lat: latitude, lon: longitude, source: 'browser' });
+          void reverseGeocode(latitude, longitude);
+        }
+        setLocLoading(false);
+      },
+      () => {
+        setLocLoading(false);
+        useBikeGps();
+      },
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  }, [reverseGeocode, useBikeGps]);
+
+  useEffect(() => {
+    locationEditedRef.current = false;
+    useBikeGps();
+  }, [activeDevice?.id, useBikeGps]);
+
+  const parsedTotal = Number(totalCostInput);
+  const parsedLitersVal = Number(litersInput);
   const parsedLiters =
     mode === 'add_liters'
-      ? Number(litersInput)
+      ? parsedLitersVal
       : mode === 'full_tank'
-        ? Math.max(0, tankCapacity - currentL)
+        ? Number.isFinite(parsedLitersVal) && parsedLitersVal > 0
+          ? parsedLitersVal
+          : Math.max(0, tankCapacity - currentL)
         : 0;
-  const estimatedCost =
-    Number.isFinite(parsedPrice) &&
-    parsedPrice > 0 &&
+  const calcPricePerLiter =
+    Number.isFinite(parsedTotal) &&
+    parsedTotal > 0 &&
     Number.isFinite(parsedLiters) &&
     parsedLiters > 0
-      ? parsedPrice * parsedLiters
+      ? parsedTotal / parsedLiters
       : null;
 
   const handleFileSelected = async (
@@ -149,10 +234,19 @@ export function FuelTrackingView() {
         deviceId: activeDevice.id,
         payload: {
           mode,
-          ...(mode === 'add_liters' ? { liters: Number(litersInput) } : {}),
+          ...(mode === 'add_liters' ||
+          (mode === 'full_tank' &&
+            Number.isFinite(parsedLitersVal) &&
+            parsedLitersVal > 0)
+            ? { liters: parsedLitersVal }
+            : {}),
           ...(mode === 'set_level' ? { percent: Number(percentInput) } : {}),
-          ...(Number.isFinite(parsedPrice) && parsedPrice > 0
-            ? { pricePerLiter: parsedPrice }
+          ...(Number.isFinite(parsedTotal) && parsedTotal > 0
+            ? { totalCost: parsedTotal }
+            : {}),
+          ...(locCoords ? { lat: locCoords.lat, lon: locCoords.lon } : {}),
+          ...(locationName.trim()
+            ? { locationName: locationName.trim() }
             : {}),
           ...(noteInput.trim() ? { note: noteInput.trim() } : {}),
           ...(receiptImage ? { receiptImage } : {}),
@@ -161,6 +255,7 @@ export function FuelTrackingView() {
             : {}),
         },
       });
+      setTotalCostInput('');
       setNoteInput('');
       setReceiptImage(null);
       setRecordedAtInput(toLocalDateTimeInput(new Date()));
@@ -304,7 +399,16 @@ export function FuelTrackingView() {
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => setMode(item.key)}
+                  onClick={() => {
+                    setMode(item.key);
+                    if (item.key === 'full_tank') {
+                      const est = Math.max(
+                        0.5,
+                        Number((tankCapacity - currentL).toFixed(1)),
+                      );
+                      setLitersInput(String(est));
+                    }
+                  }}
                   className={`cursor-pointer rounded-lg px-2 py-2 text-xs font-semibold transition ${
                     mode === item.key
                       ? 'bg-cyan-500/20 text-cyan-300'
@@ -316,16 +420,18 @@ export function FuelTrackingView() {
               ))}
             </div>
 
-            {mode === 'add_liters' && (
+            {(mode === 'add_liters' || mode === 'full_tank') && (
               <label className="block">
                 <span className="mb-1 block text-xs text-zinc-400">
-                  Liters Added
+                  {mode === 'full_tank'
+                    ? 'Liters Filled (optional)'
+                    : 'Liters Added'}
                 </span>
                 <input
                   type="number"
                   step="0.1"
                   min="0.1"
-                  required
+                  required={mode === 'add_liters'}
                   value={litersInput}
                   onChange={(e) => setLitersInput(e.target.value)}
                   className="w-full rounded-xl border border-zinc-800 bg-[#090b0f] px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
@@ -353,25 +459,72 @@ export function FuelTrackingView() {
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="mb-1 block text-xs text-zinc-400">
-                  Price / Liter
+                  Total Paid
                 </span>
                 <input
                   type="number"
                   step="0.01"
                   min="0.01"
-                  value={priceInput}
-                  onChange={(e) => setPriceInput(e.target.value)}
+                  placeholder="e.g. 100.00"
+                  value={totalCostInput}
+                  onChange={(e) => setTotalCostInput(e.target.value)}
                   className="w-full rounded-xl border border-zinc-800 bg-[#090b0f] px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
                 />
               </label>
               <div className="rounded-xl border border-zinc-800/80 bg-[#090b0f] px-3 py-2">
                 <span className="block text-[10px] uppercase text-zinc-500">
-                  Est. Total Paid
+                  Calc. Price / L
                 </span>
                 <span className="font-mono-tabular mt-0.5 block text-sm font-bold text-amber-300">
-                  {estimatedCost != null ? estimatedCost.toFixed(2) : '--'}
+                  {calcPricePerLiter != null
+                    ? `${calcPricePerLiter.toFixed(2)} / L`
+                    : '--'}
                 </span>
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-zinc-400">
+                  Refuel Location{' '}
+                  {locCoords
+                    ? `(${locCoords.source === 'browser' ? 'My GPS' : 'Bike GPS'})`
+                    : ''}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={useBrowserGps}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-300 hover:bg-cyan-500/20"
+                  >
+                    <LocateFixed className="h-3 w-3" />
+                    {locLoading ? 'Locating...' : 'Use My GPS'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={useBikeGps}
+                    className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 hover:border-zinc-500"
+                  >
+                    Bike GPS
+                  </button>
+                </div>
+              </div>
+              <input
+                type="text"
+                maxLength={200}
+                placeholder="Auto-detected station / area"
+                value={locationName}
+                onChange={(e) => {
+                  locationEditedRef.current = true;
+                  setLocationName(e.target.value);
+                }}
+                className="w-full rounded-xl border border-zinc-800 bg-[#090b0f] px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
+              />
+              {locCoords && (
+                <div className="font-mono-tabular text-[10px] text-zinc-500">
+                  {locCoords.lat.toFixed(5)}, {locCoords.lon.toFixed(5)}
+                </div>
+              )}
             </div>
 
             <label className="block">
@@ -523,6 +676,30 @@ export function FuelTrackingView() {
                             Odo: {Math.round(item.odometerKm).toLocaleString()} km
                           </span>
                         </div>
+                        {(item.locationName ||
+                          (item.lat != null && item.lon != null)) && (
+                          <div className="mt-1">
+                            {item.lat != null && item.lon != null ? (
+                              <a
+                                href={`https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lon}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-xs text-cyan-300 hover:text-cyan-200 hover:underline"
+                              >
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                <span>
+                                  {item.locationName ??
+                                    `${item.lat.toFixed(4)}, ${item.lon.toFixed(4)}`}
+                                </span>
+                              </a>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-xs text-cyan-300">
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                {item.locationName}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {item.note && (
                           <p className="mt-1 truncate text-xs text-zinc-400">
                             {item.note}

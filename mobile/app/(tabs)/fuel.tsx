@@ -1,11 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import * as Linking from 'expo-linking';
+import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -35,7 +38,7 @@ export default function FuelTrackingScreen() {
   const [mode, setMode] = useState<FuelMode>('add_liters');
   const [litersInput, setLitersInput] = useState('5');
   const [percentInput, setPercentInput] = useState('50');
-  const [priceInput, setPriceInput] = useState('1.5');
+  const [totalCostInput, setTotalCostInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -43,15 +46,79 @@ export default function FuelTrackingScreen() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lowAlertInput, setLowAlertInput] = useState('20');
   const [savingSpecs, setSavingSpecs] = useState(false);
+  const [locCoords, setLocCoords] = useState<{
+    lat: number;
+    lon: number;
+    source: 'phone' | 'bike';
+  } | null>(null);
+  const [locationName, setLocationName] = useState('');
+  const [locLoading, setLocLoading] = useState(false);
+  const locationEditedRef = useRef(false);
 
   useEffect(() => {
-    if (activeDevice?.fuelPricePerLiter) {
-      setPriceInput(String(activeDevice.fuelPricePerLiter));
-    }
     if (activeDevice?.lowFuelThresholdPct != null) {
       setLowAlertInput(String(activeDevice.lowFuelThresholdPct));
     }
-  }, [activeDevice?.id, activeDevice?.fuelPricePerLiter, activeDevice?.lowFuelThresholdPct]);
+  }, [activeDevice?.id, activeDevice?.lowFuelThresholdPct]);
+
+  const detectLocation = useCallback(async () => {
+    setLocLoading(true);
+    try {
+      let coords: { lat: number; lon: number; source: 'phone' | 'bike' } | null = null;
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (perm.granted) {
+          const pos = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          const { latitude, longitude } = pos.coords;
+          if (Math.abs(latitude) > 0.001 || Math.abs(longitude) > 0.001) {
+            coords = { lat: latitude, lon: longitude, source: 'phone' };
+          }
+        }
+      } catch {
+        // Fallback to bike GPS below
+      }
+
+      if (
+        !coords &&
+        activeDevice &&
+        (Math.abs(activeDevice.lat) > 0.001 || Math.abs(activeDevice.lng) > 0.001)
+      ) {
+        coords = { lat: activeDevice.lat, lon: activeDevice.lng, source: 'bike' };
+      }
+
+      if (coords) {
+        setLocCoords(coords);
+        if (!locationEditedRef.current) {
+          try {
+            const geos = await Location.reverseGeocodeAsync({
+              latitude: coords.lat,
+              longitude: coords.lon,
+            });
+            const g = geos[0];
+            if (g) {
+              const parts = [g.name || g.street, g.district || g.subregion || g.city, g.region]
+                .filter((p): p is string => Boolean(p && p.trim()))
+                .filter((p, idx, arr) => arr.indexOf(p) === idx);
+              if (parts.length > 0) {
+                setLocationName(parts.slice(0, 2).join(', '));
+              }
+            }
+          } catch {
+            // Reverse geocoding optional
+          }
+        }
+      }
+    } finally {
+      setLocLoading(false);
+    }
+  }, [activeDevice]);
+
+  useEffect(() => {
+    locationEditedRef.current = false;
+    void detectLocation();
+  }, [activeDevice?.id, detectLocation]);
 
   const loadFuelHistory = useCallback(async (isRefresh = false) => {
     if (!activeDevice) return;
@@ -132,12 +199,17 @@ export default function FuelTrackingScreen() {
     if (!activeDevice) return;
     setSaving(true);
     try {
-      const price = Number(priceInput);
+      const totalPaid = Number(totalCostInput);
+      const litersVal = Number(litersInput);
       const res = await api.logFuel(activeDevice.id, {
         mode,
-        ...(mode === 'add_liters' ? { liters: Number(litersInput) } : {}),
+        ...(mode === 'add_liters' || (mode === 'full_tank' && Number.isFinite(litersVal) && litersVal > 0)
+          ? { liters: litersVal }
+          : {}),
         ...(mode === 'set_level' ? { percent: Number(percentInput) } : {}),
-        ...(Number.isFinite(price) && price > 0 ? { pricePerLiter: price } : {}),
+        ...(Number.isFinite(totalPaid) && totalPaid > 0 ? { totalCost: totalPaid } : {}),
+        ...(locCoords ? { lat: locCoords.lat, lon: locCoords.lon } : {}),
+        ...(locationName.trim() ? { locationName: locationName.trim() } : {}),
         ...(noteInput.trim() ? { note: noteInput.trim() } : {}),
         ...(receiptImage ? { receiptImage } : {}),
       });
@@ -146,9 +218,10 @@ export default function FuelTrackingScreen() {
         fuelRemainingL: res.device.fuelRemainingL ?? null,
         fuelTankCapacityL: res.device.fuelTankCapacityL ?? 15,
         fuelPct: res.device.fuelPct ?? 0,
-        fuelPricePerLiter: res.device.fuelPricePerLiter ?? price,
+        fuelPricePerLiter: res.device.fuelPricePerLiter ?? activeDevice.fuelPricePerLiter ?? 1.5,
         lowFuelAlertState: res.device.lowFuelAlertState ?? 'ok',
       });
+      setTotalCostInput('');
       setNoteInput('');
       setReceiptImage(null);
       await loadFuelHistory();
@@ -232,17 +305,28 @@ export default function FuelTrackingScreen() {
   const consumption = activeDevice?.fuelLPer100Km ?? 4.2;
   const estRange = consumption > 0 ? Math.round((currentL / consumption) * 100) : 0;
 
-  const parsedPrice = Number(priceInput);
+  const parsedTotal = Number(totalCostInput);
+  const parsedLiters = Number(litersInput);
   const estLiters =
     mode === 'add_liters'
-      ? Number(litersInput)
+      ? parsedLiters
       : mode === 'full_tank'
-        ? Math.max(0, tankCap - currentL)
+        ? Number.isFinite(parsedLiters) && parsedLiters > 0
+          ? parsedLiters
+          : Math.max(0, tankCap - currentL)
         : 0;
-  const estCost =
-    Number.isFinite(parsedPrice) && parsedPrice > 0 && Number.isFinite(estLiters) && estLiters > 0
-      ? parsedPrice * estLiters
+  const calcPricePerL =
+    Number.isFinite(parsedTotal) && parsedTotal > 0 && Number.isFinite(estLiters) && estLiters > 0
+      ? parsedTotal / estLiters
       : null;
+
+  const openLogInMaps = (lat: number, lon: number) => {
+    const url =
+      Platform.OS === 'ios'
+        ? `http://maps.apple.com/?ll=${lat},${lon}&q=Refuel`
+        : `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+    void Linking.openURL(url);
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -375,7 +459,13 @@ export default function FuelTrackingScreen() {
             ).map((m) => (
               <Pressable
                 key={m.key}
-                onPress={() => setMode(m.key)}
+                onPress={() => {
+                  setMode(m.key);
+                  if (m.key === 'full_tank') {
+                    const est = Math.max(0.5, Number((tankCap - currentL).toFixed(1)));
+                    setLitersInput(String(est));
+                  }
+                }}
                 style={[styles.modeBtn, mode === m.key && styles.modeBtnActive]}
               >
                 <Text style={[styles.modeText, mode === m.key && { color: COLORS.cyanBright }]}>
@@ -385,9 +475,11 @@ export default function FuelTrackingScreen() {
             ))}
           </View>
 
-          {mode === 'add_liters' ? (
+          {mode === 'add_liters' || mode === 'full_tank' ? (
             <View style={styles.field}>
-              <Text style={styles.fieldLabel}>LITERS ADDED</Text>
+              <Text style={styles.fieldLabel}>
+                {mode === 'full_tank' ? 'LITERS FILLED (OPTIONAL)' : 'LITERS ADDED'}
+              </Text>
               <TextInput
                 value={litersInput}
                 onChangeText={setLitersInput}
@@ -413,21 +505,52 @@ export default function FuelTrackingScreen() {
 
           <View style={styles.twoCol}>
             <View style={[styles.field, { flex: 1 }]}>
-              <Text style={styles.fieldLabel}>PRICE / LITER</Text>
+              <Text style={styles.fieldLabel}>TOTAL PAID</Text>
               <TextInput
-                value={priceInput}
-                onChangeText={setPriceInput}
+                value={totalCostInput}
+                onChangeText={setTotalCostInput}
+                placeholder="e.g. 100.00"
                 keyboardType="decimal-pad"
                 style={styles.input}
                 placeholderTextColor={COLORS.textDim}
               />
             </View>
             <View style={[styles.estBox, { flex: 1 }]}>
-              <Text style={styles.fieldLabel}>EST. TOTAL PAID</Text>
+              <Text style={styles.fieldLabel}>CALC. PRICE / L</Text>
               <Text style={[styles.estVal, TABULAR_NUMS]}>
-                {estCost != null ? estCost.toFixed(2) : '--'}
+                {calcPricePerL != null ? `${calcPricePerL.toFixed(2)} / L` : '--'}
               </Text>
             </View>
+          </View>
+
+          <View style={styles.field}>
+            <View style={styles.locLabelRow}>
+              <Text style={styles.fieldLabel}>
+                REFUEL LOCATION {locCoords ? `(${locCoords.source.toUpperCase()} GPS)` : ''}
+              </Text>
+              <Pressable onPress={() => void detectLocation()} style={styles.locRefreshBtn}>
+                {locLoading ? (
+                  <ActivityIndicator size="small" color={COLORS.cyan} />
+                ) : (
+                  <>
+                    <Ionicons name="locate-outline" size={13} color={COLORS.cyan} />
+                    <Text style={styles.locRefreshText}>
+                      {locCoords ? `${locCoords.lat.toFixed(4)}, ${locCoords.lon.toFixed(4)}` : 'Get GPS'}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+            <TextInput
+              value={locationName}
+              onChangeText={(txt) => {
+                locationEditedRef.current = true;
+                setLocationName(txt);
+              }}
+              placeholder="Auto-detected station / area"
+              placeholderTextColor={COLORS.textDim}
+              style={styles.input}
+            />
           </View>
 
           <View style={styles.field}>
@@ -523,6 +646,22 @@ export default function FuelTrackingScreen() {
                     {item.pricePerLiter != null ? ` (${item.pricePerLiter.toFixed(2)}/L)` : ''} · Odo{' '}
                     {Math.round(item.odometerKm).toLocaleString()} km
                   </Text>
+                  {item.locationName || (item.lat != null && item.lon != null) ? (
+                    <Pressable
+                      disabled={item.lat == null || item.lon == null}
+                      onPress={() => {
+                        if (item.lat != null && item.lon != null) {
+                          openLogInMaps(item.lat, item.lon);
+                        }
+                      }}
+                      style={styles.logLocRow}
+                    >
+                      <Ionicons name="location-outline" size={12} color={COLORS.cyan} />
+                      <Text style={styles.logLocText} numberOfLines={1}>
+                        {item.locationName ?? `${item.lat!.toFixed(4)}, ${item.lon!.toFixed(4)}`}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                   {item.note ? (
                     <Text style={styles.logNote} numberOfLines={2}>
                       {item.note}
@@ -790,4 +929,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   vogeBtnText: { color: COLORS.emerald, fontSize: 12, fontWeight: '700' },
+  locLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  locRefreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: COLORS.cyanDim,
+    borderWidth: 1,
+    borderColor: COLORS.cyanBorder,
+  },
+  locRefreshText: { color: COLORS.cyanBright, fontSize: 10, fontFamily: MONO_FONT },
+  logLocRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 3,
+  },
+  logLocText: { color: COLORS.cyanBright, fontSize: 11, flex: 1 },
 });

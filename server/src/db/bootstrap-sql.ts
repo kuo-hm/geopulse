@@ -104,11 +104,17 @@ export async function bootstrapPostgisSchema(pool: Pool): Promise<void> {
       price_per_liter DOUBLE PRECISION,
       total_cost DOUBLE PRECISION,
       odometer_km DOUBLE PRECISION NOT NULL DEFAULT 0,
+      lat DOUBLE PRECISION,
+      lon DOUBLE PRECISION,
+      location_name TEXT,
       note TEXT,
       receipt_image TEXT,
       recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE fuel_logs ADD COLUMN IF NOT EXISTS receipt_image TEXT;
+    ALTER TABLE fuel_logs ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
+    ALTER TABLE fuel_logs ADD COLUMN IF NOT EXISTS lon DOUBLE PRECISION;
+    ALTER TABLE fuel_logs ADD COLUMN IF NOT EXISTS location_name TEXT;
     CREATE INDEX IF NOT EXISTS fuel_logs_device_idx ON fuel_logs (device_id, recorded_at);
 
     CREATE TABLE IF NOT EXISTS device_shares (

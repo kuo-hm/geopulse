@@ -126,6 +126,9 @@ export interface ApiFuelLog {
   pricePerLiter?: number | null;
   totalCost?: number | null;
   odometerKm: number;
+  lat?: number | null;
+  lon?: number | null;
+  locationName?: string | null;
   note?: string | null;
   receiptImage?: string | null;
   recordedAt: string;
@@ -512,6 +515,10 @@ class MobileApiClient {
       liters?: number;
       percent?: number;
       pricePerLiter?: number;
+      totalCost?: number;
+      lat?: number;
+      lon?: number;
+      locationName?: string;
       note?: string;
       receiptImage?: string;
       recordedAt?: string;
