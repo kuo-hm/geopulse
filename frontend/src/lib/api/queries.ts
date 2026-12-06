@@ -14,6 +14,7 @@ import type {
   ApiCommand,
   ApiDevice,
   ApiFuelLog,
+  ApiFuelLogsResponse,
   ApiGeofence,
   ApiMaintenanceLog,
   ApiMaintenanceSummary,
@@ -133,9 +134,9 @@ export function useDeleteDeviceMutation() {
 
 export function useFuelLogsQuery(
   deviceId: number | null | undefined,
-  limit = 30,
+  limit = 50,
   options?: Omit<
-    UseQueryOptions<{ items: ApiFuelLog[] }>,
+    UseQueryOptions<ApiFuelLogsResponse>,
     'queryKey' | 'queryFn'
   >,
 ) {
@@ -144,6 +145,25 @@ export function useFuelLogsQuery(
     queryFn: () => devicesApi.listFuelLogs(deviceId!, limit),
     enabled: Boolean(deviceId) && (options?.enabled ?? true),
     ...options,
+  });
+}
+
+export function useDeleteFuelLogMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      deviceId,
+      logId,
+    }: {
+      deviceId: number;
+      logId: number;
+    }) => devicesApi.deleteFuelLog(deviceId, logId),
+    onSuccess: (_, { deviceId }) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.devices.all });
+      void queryClient.invalidateQueries({
+        queryKey: ['devices', deviceId, 'fuelLogs'],
+      });
+    },
   });
 }
 

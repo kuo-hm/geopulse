@@ -42,6 +42,16 @@ export const logFuelSchema = z.object({
   percent: z.number().min(0).max(100).optional(),
   pricePerLiter: z.number().positive().max(50).optional(),
   note: z.string().trim().max(200).optional(),
+  receiptImage: z
+    .string()
+    .max(1_500_000)
+    .refine((v) => v.startsWith('data:image/'), 'Must be a data:image/* base64 URL')
+    .optional(),
+  recordedAt: z
+    .string()
+    .refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date string')
+    .optional(),
+  odometerKm: z.number().min(0).optional(),
 });
 export type LogFuelInput = z.infer<typeof logFuelSchema>;
 

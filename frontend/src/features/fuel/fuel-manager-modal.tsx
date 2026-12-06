@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { Fuel, Gauge, History, Sparkles } from 'lucide-react';
 import { ModalShell } from '@/components/ui/modal-shell';
 import type {
@@ -285,6 +286,15 @@ export function FuelManagerModal({ device, onClose }: FuelManagerModalProps) {
               }`}
               style={{ width: `${fuelPercentage}%` }}
             />
+          </div>
+          <div className="mt-2.5 flex justify-end">
+            <Link
+              href="/dashboard/fuel"
+              onClick={onClose}
+              className="text-[11px] font-semibold text-cyan-300 transition hover:text-cyan-200"
+            >
+              Open Full Fuel History &amp; Receipts →
+            </Link>
           </div>
         </div>
 

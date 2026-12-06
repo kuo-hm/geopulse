@@ -85,6 +85,13 @@ export default ({ config }: ConfigContext): ExpoConfig =>
           'Allow GeoPulse to show your location on the tactical map.',
       },
     ],
+    [
+      'expo-image-picker',
+      {
+        photosPermission: 'Allow GeoPulse to attach fuel receipt photos.',
+        cameraPermission: 'Allow GeoPulse to take fuel receipt and pump photos.',
+      },
+    ],
     'expo-maps',
     'expo-background-task',
     'expo-web-browser',

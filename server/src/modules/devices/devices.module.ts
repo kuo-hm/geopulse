@@ -12,6 +12,7 @@ import { CreateDeviceUseCase } from './use-cases/create-device.use-case.js';
 import { DeleteDeviceShareUseCase } from './use-cases/delete-device-share.use-case.js';
 import { DeleteDeviceUseCase } from './use-cases/delete-device.use-case.js';
 import { GetDeviceUseCase } from './use-cases/get-device.use-case.js';
+import { DeleteFuelLogUseCase } from './use-cases/delete-fuel-log.use-case.js';
 import { GetPublicShareUseCase } from './use-cases/get-public-share.use-case.js';
 import { ListDeviceSharesUseCase } from './use-cases/list-device-shares.use-case.js';
 import { ListDevicesUseCase } from './use-cases/list-devices.use-case.js';
@@ -37,6 +38,7 @@ import { UpdateDeviceUseCase } from './use-cases/update-device.use-case.js';
     DeleteDeviceUseCase,
     LogFuelUseCase,
     ListFuelLogsUseCase,
+    DeleteFuelLogUseCase,
     ListDeviceSharesUseCase,
     CreateDeviceShareUseCase,
     DeleteDeviceShareUseCase,

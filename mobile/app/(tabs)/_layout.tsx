@@ -23,8 +23,12 @@ export default function TabsLayout() {
         },
         tabBarActiveTintColor: COLORS.cyan,
         tabBarInactiveTintColor: COLORS.textDim,
+        tabBarItemStyle: {
+          paddingHorizontal: 0,
+          minWidth: 0,
+        },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: '600',
         },
       }}
@@ -37,27 +41,27 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Cockpit',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="navigate" size={size} color={String(color)} />
+          title: 'Map',
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="navigate" size={20} color={String(color)} />
           ),
         }}
       />
       <Tabs.Screen
         name="playback"
         options={{
-          title: 'Playback',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="play-circle-outline" size={size} color={String(color)} />
+          title: 'Trips',
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="play-circle-outline" size={20} color={String(color)} />
           ),
         }}
       />
       <Tabs.Screen
         name="geofences"
         options={{
-          title: 'Geofences',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="shield-checkmark-outline" size={size} color={String(color)} />
+          title: 'Zones',
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="shield-checkmark-outline" size={20} color={String(color)} />
           ),
         }}
       />
@@ -67,8 +71,17 @@ export default function TabsLayout() {
           title: 'Controls',
           tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
           tabBarBadgeStyle: { backgroundColor: COLORS.rose, color: COLORS.text, fontSize: 10 },
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="terminal-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="terminal-outline" size={20} color={String(color)} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="fuel"
+        options={{
+          title: 'Fuel',
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="water-outline" size={20} color={String(color)} />
           ),
         }}
       />
@@ -76,8 +89,8 @@ export default function TabsLayout() {
         name="reports"
         options={{
           title: 'Reports',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="stats-chart-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="stats-chart-outline" size={20} color={String(color)} />
           ),
         }}
       />
@@ -85,8 +98,8 @@ export default function TabsLayout() {
         name="maintenance"
         options={{
           title: 'Service',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="build-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="build-outline" size={20} color={String(color)} />
           ),
         }}
       />

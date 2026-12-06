@@ -161,7 +161,21 @@ export interface ApiFuelLog {
   totalCost?: number | null;
   odometerKm: number;
   note?: string | null;
+  receiptImage?: string | null;
   recordedAt: string;
+}
+
+export interface ApiFuelLogsSummary {
+  totalLitersAdded: number;
+  totalCost: number;
+  avgPricePerLiter: number | null;
+  refillCount: number;
+  lastRefillAt: string | null;
+}
+
+export interface ApiFuelLogsResponse {
+  items: ApiFuelLog[];
+  summary?: ApiFuelLogsSummary;
 }
 
 export interface LogFuelInput {
@@ -170,6 +184,9 @@ export interface LogFuelInput {
   percent?: number;
   pricePerLiter?: number;
   note?: string;
+  receiptImage?: string;
+  recordedAt?: string;
+  odometerKm?: number;
 }
 
 // ---------------------------------------------------------------------------

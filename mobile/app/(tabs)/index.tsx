@@ -19,7 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFeedback } from '../../src/components/FeedbackProvider';
 import { MaintenanceModal } from '../../src/components/MaintenanceModal';
 import { type MapLayerType, TacticalMap } from '../../src/components/TacticalMap';
-import { api, type ApiFuelLog, type ApiMaintenanceSummary } from '../../src/lib/api';
+import { api, type ApiMaintenanceSummary } from '../../src/lib/api';
 import { authenticateWithBiometrics } from '../../src/lib/biometrics';
 import { useTelemetry } from '../../src/store/TelemetryProvider';
 import { COLORS, MONO_FONT, TABULAR_NUMS } from '../../src/theme/tokens';
@@ -57,13 +57,6 @@ export default function CockpitScreen() {
   const [bindPlate, setBindPlate] = useState('');
   const [binding, setBinding] = useState(false);
 
-  const [fuelModalOpen, setFuelModalOpen] = useState(false);
-  const [fuelMode, setFuelMode] = useState<'full_tank' | 'add_liters' | 'set_level'>('add_liters');
-  const [fuelLitersInput, setFuelLitersInput] = useState('5');
-  const [fuelPriceInput, setFuelPriceInput] = useState('1.5');
-  const [fuelAlertInput, setFuelAlertInput] = useState('20');
-  const [fuelSaving, setFuelSaving] = useState(false);
-  const [fuelLogs, setFuelLogs] = useState<ApiFuelLog[]>([]);
   const [odoModalOpen, setOdoModalOpen] = useState(false);
   const [odoInput, setOdoInput] = useState('');
   const [odoSaving, setOdoSaving] = useState(false);
@@ -179,89 +172,6 @@ export default function CockpitScreen() {
       });
     } finally {
       setBinding(false);
-    }
-  };
-
-  const openFuelModal = () => {
-    if (!activeDevice) return;
-    setFuelPriceInput(String(activeDevice.fuelPricePerLiter ?? 1.5));
-    setFuelAlertInput(String(activeDevice.lowFuelThresholdPct ?? 20));
-    setFuelModalOpen(true);
-    void api
-      .listFuelLogs(activeDevice.id, 10)
-      .then((res) => setFuelLogs(res.items ?? []))
-      .catch(() => setFuelLogs([]));
-  };
-
-  const handleLogFuel = async () => {
-    if (!activeDevice) return;
-    setFuelSaving(true);
-    try {
-      const price = Number(fuelPriceInput);
-      const res = await api.logFuel(activeDevice.id, {
-        mode: fuelMode,
-        ...(fuelMode !== 'full_tank' ? { liters: Number(fuelLitersInput) } : {}),
-        ...(Number.isFinite(price) && price > 0 ? { pricePerLiter: price } : {}),
-      });
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      applyDeviceSettingsPatch(activeDevice.id, {
-        fuelRemainingL: res.device.fuelRemainingL ?? null,
-        fuelTankCapacityL: res.device.fuelTankCapacityL ?? 15,
-        fuelPct: res.device.fuelPct ?? 0,
-        fuelPricePerLiter: res.device.fuelPricePerLiter ?? price,
-        lowFuelAlertState: res.device.lowFuelAlertState ?? 'ok',
-      });
-      const logsRes = await api.listFuelLogs(activeDevice.id, 10).catch(() => ({ items: [] }));
-      setFuelLogs(logsRes.items);
-      showToast({
-        title: 'Fuel Updated',
-        message: `Tank: ${res.device.fuelRemainingL?.toFixed(1)}L (${res.device.fuelPct}%)`,
-        tone: 'success',
-      });
-    } catch (err) {
-      showToast({
-        title: 'Fuel Error',
-        message: err instanceof Error ? err.message : 'Failed to update fuel',
-        tone: 'error',
-      });
-    } finally {
-      setFuelSaving(false);
-    }
-  };
-
-  const handleApplyVogeSpecs = async () => {
-    if (!activeDevice) return;
-    setFuelSaving(true);
-    try {
-      const threshold = Math.max(5, Math.min(50, Math.round(Number(fuelAlertInput) || 20)));
-      const updated = await api.updateDevice(activeDevice.id, {
-        fuelProfile: 'voge_cu525',
-        fuelTankCapacityL: 15,
-        fuelLPer100Km: 4.2,
-        riderCargoKg: activeDevice.riderCargoKg ?? 145,
-        lowFuelThresholdPct: threshold,
-      });
-      applyDeviceSettingsPatch(activeDevice.id, {
-        fuelProfile: updated.fuelProfile ?? 'voge_cu525',
-        fuelTankCapacityL: updated.fuelTankCapacityL ?? 15,
-        fuelLPer100Km: updated.fuelLPer100Km ?? 4.2,
-        riderCargoKg: updated.riderCargoKg ?? 145,
-        lowFuelThresholdPct: updated.lowFuelThresholdPct ?? threshold,
-      });
-      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      showToast({
-        title: 'Voge CU525 Applied',
-        message: `15.0L tank · 4.2 L/100km · ${updated.riderCargoKg ?? 145}kg load · Low alert ${threshold}%`,
-        tone: 'success',
-      });
-    } catch (err) {
-      showToast({
-        title: 'Error',
-        message: err instanceof Error ? err.message : 'Failed to save specs',
-        tone: 'error',
-      });
-    } finally {
-      setFuelSaving(false);
     }
   };
 
@@ -543,7 +453,7 @@ export default function CockpitScreen() {
               </View>
             </View>
 
-            <Pressable onPress={openFuelModal} style={styles.fuelBarBox}>
+            <Pressable onPress={() => router.navigate('/(tabs)/fuel' as never)} style={styles.fuelBarBox}>
               <View style={styles.fuelBarTop}>
                 <Text style={styles.fuelBarLabel}>
                   FUEL ·{' '}
@@ -564,8 +474,8 @@ export default function CockpitScreen() {
                 </Text>
                 <Text style={styles.fuelBarRange}>
                   {activeDevice.fuelRemainingL != null && (activeDevice.fuelLPer100Km ?? 4.2) > 0
-                    ? `~${Math.round((activeDevice.fuelRemainingL / (activeDevice.fuelLPer100Km ?? 4.2)) * 100)} km · Refill`
-                    : '+ Refill'}
+                    ? `~${Math.round((activeDevice.fuelRemainingL / (activeDevice.fuelLPer100Km ?? 4.2)) * 100)} km · Fuel Log →`
+                    : 'Fuel Log →'}
                 </Text>
               </View>
               <View style={styles.fuelTrack}>
@@ -751,108 +661,6 @@ export default function CockpitScreen() {
                 ) : (
                   <Text style={styles.modalSaveText}>Bind Tracker</Text>
                 )}
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Fuel & Voge CU525 Tank Modal */}
-      <Modal visible={fuelModalOpen} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Fuel &amp; Voge CU525 Tank</Text>
-            <View style={styles.fuelModeRow}>
-              {(
-                [
-                  { id: 'full_tank', label: 'Full Tank' },
-                  { id: 'add_liters', label: 'Add (+L)' },
-                  { id: 'set_level', label: 'Set (L)' },
-                ] as const
-              ).map((m) => (
-                <Pressable
-                  key={m.id}
-                  onPress={() => setFuelMode(m.id)}
-                  style={[
-                    styles.fuelModeBtn,
-                    fuelMode === m.id && styles.fuelModeBtnActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.fuelModeText,
-                      fuelMode === m.id && { color: COLORS.cyanBright },
-                    ]}
-                  >
-                    {m.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {fuelMode !== 'full_tank' ? (
-              <TextInput
-                value={fuelLitersInput}
-                onChangeText={setFuelLitersInput}
-                placeholder={fuelMode === 'add_liters' ? 'Liters added (e.g. 5)' : 'Current liters (e.g. 10)'}
-                placeholderTextColor={COLORS.textDim}
-                keyboardType="decimal-pad"
-                style={styles.modalInput}
-              />
-            ) : null}
-
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TextInput
-                value={fuelPriceInput}
-                onChangeText={setFuelPriceInput}
-                placeholder="Price / L"
-                placeholderTextColor={COLORS.textDim}
-                keyboardType="decimal-pad"
-                style={[styles.modalInput, { flex: 1 }]}
-              />
-              <TextInput
-                value={fuelAlertInput}
-                onChangeText={setFuelAlertInput}
-                placeholder="Low Alert %"
-                placeholderTextColor={COLORS.textDim}
-                keyboardType="numeric"
-                style={[styles.modalInput, { flex: 1 }]}
-              />
-            </View>
-
-            <Pressable
-              disabled={fuelSaving}
-              onPress={() => void handleApplyVogeSpecs()}
-              style={styles.vogeBtn}
-            >
-              <Text style={styles.vogeBtnText}>
-                Apply Voge CU525 Specs (15L · 4.2 L/100km)
-              </Text>
-            </Pressable>
-
-            {fuelLogs.length > 0 ? (
-              <Text style={styles.fuelLogLine} numberOfLines={2}>
-                Last: {fuelLogs[0].eventType.replace('_', ' ').toUpperCase()} →{' '}
-                {fuelLogs[0].tankLevelAfterL.toFixed(1)}L (
-                {new Date(fuelLogs[0].recordedAt).toLocaleDateString()})
-              </Text>
-            ) : null}
-
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={() => setFuelModalOpen(false)}
-                style={styles.modalCancel}
-              >
-                <Text style={styles.modalCancelText}>Close</Text>
-              </Pressable>
-              <Pressable
-                disabled={fuelSaving}
-                onPress={() => void handleLogFuel()}
-                style={styles.modalSave}
-              >
-                <Text style={styles.modalSaveText}>
-                  {fuelSaving ? 'Saving...' : 'Update Tank'}
-                </Text>
               </Pressable>
             </View>
           </View>
@@ -1150,29 +958,4 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 3,
   },
-  fuelModeRow: { flexDirection: 'row', gap: 8 },
-  fuelModeBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.bg,
-    alignItems: 'center',
-  },
-  fuelModeBtnActive: {
-    borderColor: COLORS.cyan,
-    backgroundColor: COLORS.cyanDim,
-  },
-  fuelModeText: { color: COLORS.textMuted, fontSize: 11, fontWeight: '700' },
-  vogeBtn: {
-    paddingVertical: 9,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.emerald,
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    alignItems: 'center',
-  },
-  vogeBtnText: { color: COLORS.emerald, fontSize: 11, fontWeight: '700' },
-  fuelLogLine: { color: COLORS.textMuted, fontSize: 11, fontFamily: MONO_FONT },
 });

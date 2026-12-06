@@ -127,7 +127,16 @@ export interface ApiFuelLog {
   totalCost?: number | null;
   odometerKm: number;
   note?: string | null;
+  receiptImage?: string | null;
   recordedAt: string;
+}
+
+export interface ApiFuelLogsSummary {
+  totalLitersAdded: number;
+  totalCost: number;
+  avgPricePerLiter: number | null;
+  refillCount: number;
+  lastRefillAt: string | null;
 }
 
 export interface ApiDevice {
@@ -504,6 +513,9 @@ class MobileApiClient {
       percent?: number;
       pricePerLiter?: number;
       note?: string;
+      receiptImage?: string;
+      recordedAt?: string;
+      odometerKm?: number;
     },
   ) {
     return this.request<{ device: ApiDevice; log: ApiFuelLog }>(`/devices/${deviceId}/fuel`, {
@@ -512,8 +524,17 @@ class MobileApiClient {
     });
   }
 
-  listFuelLogs(deviceId: number, limit = 30) {
-    return this.request<{ items: ApiFuelLog[] }>(`/devices/${deviceId}/fuel/logs?limit=${limit}`);
+  listFuelLogs(deviceId: number, limit = 50) {
+    return this.request<{ items: ApiFuelLog[]; summary?: ApiFuelLogsSummary }>(
+      `/devices/${deviceId}/fuel/logs?limit=${limit}`,
+    );
+  }
+
+  deleteFuelLog(deviceId: number, logId: number) {
+    return this.request<{ deleted: boolean; id: number }>(
+      `/devices/${deviceId}/fuel/logs/${logId}`,
+      { method: 'DELETE' },
+    );
   }
 
   deleteDevice(id: number) {

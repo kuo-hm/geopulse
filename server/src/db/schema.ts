@@ -233,6 +233,7 @@ export const fuelLogs = pgTable(
     totalCost: doublePrecision('total_cost'),
     odometerKm: doublePrecision('odometer_km').notNull().default(0),
     note: text('note'),
+    receiptImage: text('receipt_image'),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('fuel_logs_device_idx').on(t.deviceId, t.recordedAt)],

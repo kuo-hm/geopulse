@@ -15,6 +15,7 @@ const NAVIGATION_ITEMS = [
     href: '/dashboard/geofences',
   },
   { label: 'Reports', mobileLabel: 'Reports', href: '/dashboard/reports' },
+  { label: 'Fuel', mobileLabel: 'Fuel', href: '/dashboard/fuel' },
   {
     label: 'Maintenance',
     mobileLabel: 'Service',

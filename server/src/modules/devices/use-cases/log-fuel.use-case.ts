@@ -44,8 +44,10 @@ export class LogFuelUseCase {
         tankLevelAfterL: calc.nextL,
         pricePerLiter: calc.pricePerLiter,
         totalCost: calc.totalCost,
-        odometerKm: device.odometerKm,
+        odometerKm: input.odometerKm ?? device.odometerKm,
         note: input.note ?? null,
+        receiptImage: input.receiptImage ?? null,
+        ...(input.recordedAt ? { recordedAt: new Date(input.recordedAt) } : {}),
       })
       .returning();
 

@@ -2,6 +2,7 @@ import { http } from "../client";
 import type {
   ApiDevice,
   ApiFuelLog,
+  ApiFuelLogsResponse,
   BindDeviceInput,
   LogFuelInput,
   UpdateDeviceInput,
@@ -32,8 +33,13 @@ export const devicesApi = {
       payload,
     ),
 
-  listFuelLogs: (deviceId: number, limit = 30) =>
-    http.get<{ items: ApiFuelLog[] }>(
+  listFuelLogs: (deviceId: number, limit = 50) =>
+    http.get<ApiFuelLogsResponse>(
       `/devices/${deviceId}/fuel/logs?limit=${limit}`,
+    ),
+
+  deleteFuelLog: (deviceId: number, logId: number) =>
+    http.delete<{ deleted: boolean; id: number }>(
+      `/devices/${deviceId}/fuel/logs/${logId}`,
     ),
 };
