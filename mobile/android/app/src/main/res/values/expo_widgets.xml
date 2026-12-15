@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="expo_widgets_names">
+    <item>VehicleTelemetryWidget</item>
+    <item>QuickControlsWidget</item>
+    <item>FleetAlertsWidget</item>
+    <item>MaintenanceWidget</item>
+  </string-array>
+  <string name="vehicle_telemetry_widget_display_name">GeoPulse Vehicle</string>
+  <string name="vehicle_telemetry_widget_description">Live speed, status, fuel, and battery for your active vehicle.</string>
+  <string name="quick_controls_widget_display_name">GeoPulse Quick Controls</string>
+  <string name="quick_controls_widget_description">Locate now, arm/disarm security, and quick immobilizer access.</string>
+  <string name="fleet_alerts_widget_display_name">GeoPulse Fleet &amp; Alerts</string>
+  <string name="fleet_alerts_widget_description">Online/offline fleet summary and active critical alerts.</string>
+  <string name="maintenance_widget_display_name">GeoPulse Maintenance</string>
+  <string name="maintenance_widget_description">Upcoming Voge CU525 oil, belt, brake, and filter intervals.</string>
+</resources>
